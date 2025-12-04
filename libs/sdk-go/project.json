@@ -1,0 +1,146 @@
+{
+  "name": "sdk-go",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "libs/sdk-go",
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "commands": ["go mod download", "go build -v ./..."]
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go test -v -race -coverprofile=coverage.out ./..."
+      },
+      "dependsOn": ["build"]
+    },
+    "test:coverage": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "commands": [
+          "go test -v -race -coverprofile=coverage.out ./...",
+          "go tool cover -html=coverage.out -o coverage.html"
+        ]
+      },
+      "dependsOn": ["build"]
+    },
+    "test:short": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go test -v -short ./..."
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "golangci-lint run ./..."
+      },
+      "dependsOn": ["install-tools"]
+    },
+    "fmt": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go fmt ./..."
+      }
+    },
+    "tidy": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go mod tidy"
+      }
+    },
+    "clean": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "commands": [
+          "go clean",
+          "rm -rf coverage.out coverage.html",
+          "rm -rf dist"
+        ]
+      }
+    },
+    "install-golangci-lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "which golangci-lint || go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest"
+      }
+    },
+    "install-gomarkdoc": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "which gomarkdoc || go install github.com/princjef/gomarkdoc/cmd/gomarkdoc@latest"
+      }
+    },
+    "install-tools": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "echo 'Installing tools...'"
+      },
+      "dependsOn": ["install-golangci-lint", "install-gomarkdoc"]
+    },
+    "docs": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "commands": [
+          "gomarkdoc ./pkg/daytona > ../../apps/docs/src/content/docs/en/go-sdk/daytona.md",
+          "gomarkdoc ./pkg/types > ../../apps/docs/src/content/docs/en/go-sdk/types.md",
+          "gomarkdoc ./pkg/errors > ../../apps/docs/src/content/docs/en/go-sdk/errors.md"
+        ]
+      },
+      "dependsOn": ["install-gomarkdoc"]
+    },
+    "generate": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go generate ./..."
+      }
+    },
+    "ci": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "echo 'CI checks complete'"
+      },
+      "dependsOn": ["lint", "test", "build"]
+    },
+    "all": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "echo 'All checks complete'"
+      },
+      "dependsOn": ["clean", "tidy", "lint", "test:coverage", "build"]
+    },
+    "set-version": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "echo \"${VERSION:-dev}\" > pkg/daytona/VERSION"
+      }
+    },
+    "publish": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "echo 'Go SDK version set to:' && cat pkg/daytona/VERSION"
+      },
+      "dependsOn": ["set-version"]
+    }
+  }
+}

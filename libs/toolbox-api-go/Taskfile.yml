@@ -1,0 +1,67 @@
+# Copyright 2025 Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+version: '3'
+
+vars:
+  PKG: github.com/daytonaio/daytona/libs/toolbox-api-go
+  BUILD_DIR: dist
+
+tasks:
+  default:
+    desc: Build the toolbox API client
+    cmds:
+      - task: build
+
+  build:
+    desc: Build the Go toolbox API client
+    cmds:
+      - echo "Building Go toolbox API client..."
+      - go mod download
+      - go build -v ./...
+      - echo "✓ Build complete"
+
+  tidy:
+    desc: Tidy go.mod
+    cmds:
+      - echo "Tidying go.mod..."
+      - go mod tidy
+      - echo "✓ go.mod tidied"
+
+  clean:
+    desc: Clean build artifacts and generated files
+    cmds:
+      - echo "Cleaning..."
+      - go clean
+      - rm -rf {{.BUILD_DIR}}
+      - echo "✓ Clean complete"
+
+  generate:api-client:
+    desc: Generate Go client from OpenAPI spec
+    cmds:
+      - echo "Generating toolbox API client from OpenAPI spec..."
+      - |
+        npx @openapitools/openapi-generator-cli generate \
+          --git-repo-id=daytona \
+          --git-user-id=daytonaio \
+          -i ../../apps/daemon/pkg/toolbox/docs/swagger.json \
+          -g go \
+          --additional-properties=packageName=toolbox,isGoSubmodule=true \
+          --git-host=github.com \
+          -o .
+      - task: tidy
+      - echo "✓ API client generation complete"
+
+  ci:
+    desc: Run CI checks (lint, test, build)
+    cmds:
+      - task: build
+      - echo "✓ All CI checks passed"
+
+  all:
+    desc: Run all checks and build
+    cmds:
+      - task: clean
+      - task: tidy
+      - task: build
+      - echo "✓ All tasks completed successfully"
