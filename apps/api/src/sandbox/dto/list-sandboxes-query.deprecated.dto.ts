@@ -10,8 +10,9 @@ import { SandboxState } from '../enums/sandbox-state.enum'
 import { ToArray } from '../../common/decorators/to-array.decorator'
 import { PageNumber } from '../../common/decorators/page-number.decorator'
 import { PageLimit } from '../../common/decorators/page-limit.decorator'
+import { SANDBOX_VALID_QUERY_STATES } from './list-sandboxes-query.dto'
 
-export enum SandboxSortField {
+export enum SandboxSortFieldDeprecated {
   ID = 'id',
   NAME = 'name',
   STATE = 'state',
@@ -21,15 +22,13 @@ export enum SandboxSortField {
   CREATED_AT = 'createdAt',
 }
 
-export enum SandboxSortDirection {
+export enum SandboxSortDirectionDeprecated {
   ASC = 'asc',
   DESC = 'desc',
 }
 
-export const DEFAULT_SANDBOX_SORT_FIELD = SandboxSortField.CREATED_AT
-export const DEFAULT_SANDBOX_SORT_DIRECTION = SandboxSortDirection.DESC
-
-const VALID_QUERY_STATES = Object.values(SandboxState).filter((state) => state !== SandboxState.DESTROYED)
+export const DEFAULT_SANDBOX_SORT_FIELD_DEPRECATED = SandboxSortFieldDeprecated.CREATED_AT
+export const DEFAULT_SANDBOX_SORT_DIRECTION_DEPRECATED = SandboxSortDirectionDeprecated.DESC
 
 export class ListSandboxesQueryDeprecatedDto {
   @PageNumber(1)
@@ -87,15 +86,15 @@ export class ListSandboxesQueryDeprecatedDto {
     name: 'states',
     description: 'List of states to filter by',
     required: false,
-    enum: VALID_QUERY_STATES,
+    enum: SANDBOX_VALID_QUERY_STATES,
     isArray: true,
   })
   @IsOptional()
   @ToArray()
   @IsArray()
-  @IsEnum(VALID_QUERY_STATES, {
+  @IsEnum(SANDBOX_VALID_QUERY_STATES, {
     each: true,
-    message: `each value must be one of the following values: ${VALID_QUERY_STATES.join(', ')}`,
+    message: `each value must be one of the following values: ${SANDBOX_VALID_QUERY_STATES.join(', ')}`,
   })
   states?: SandboxState[]
 
@@ -231,21 +230,21 @@ export class ListSandboxesQueryDeprecatedDto {
     name: 'sort',
     description: 'Field to sort by',
     required: false,
-    enum: SandboxSortField,
-    default: DEFAULT_SANDBOX_SORT_FIELD,
+    enum: SandboxSortFieldDeprecated,
+    default: DEFAULT_SANDBOX_SORT_FIELD_DEPRECATED,
   })
   @IsOptional()
-  @IsEnum(SandboxSortField)
-  sort = DEFAULT_SANDBOX_SORT_FIELD
+  @IsEnum(SandboxSortFieldDeprecated)
+  sort = DEFAULT_SANDBOX_SORT_FIELD_DEPRECATED
 
   @ApiProperty({
     name: 'order',
     description: 'Direction to sort by',
     required: false,
-    enum: SandboxSortDirection,
-    default: DEFAULT_SANDBOX_SORT_DIRECTION,
+    enum: SandboxSortDirectionDeprecated,
+    default: DEFAULT_SANDBOX_SORT_DIRECTION_DEPRECATED,
   })
   @IsOptional()
-  @IsEnum(SandboxSortDirection)
-  order = DEFAULT_SANDBOX_SORT_DIRECTION
+  @IsEnum(SandboxSortDirectionDeprecated)
+  order = DEFAULT_SANDBOX_SORT_DIRECTION_DEPRECATED
 }
