@@ -163,7 +163,7 @@ func (s *SnapshotService) processImageContext(ctx context.Context, image *Image)
 	}
 
 	// Create object storage client
-	objStorage := NewObjectStorage(ObjectStorageConfig{
+	objStorage := NewObjectStorage(objectStorageConfig{
 		EndpointURL:     creds.StorageURL,
 		AccessKeyID:     creds.AccessKey,
 		SecretAccessKey: creds.Secret,

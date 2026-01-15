@@ -21,8 +21,8 @@ import (
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/errors"
 )
 
-// ObjectStorageConfig represents object storage configuration
-type ObjectStorageConfig struct {
+// objectStorageConfig represents object storage configuration
+type objectStorageConfig struct {
 	EndpointURL     string
 	AccessKeyID     string
 	SecretAccessKey string
@@ -30,14 +30,14 @@ type ObjectStorageConfig struct {
 	BucketName      string
 }
 
-// ObjectStorage handles S3-compatible object storage operations
-type ObjectStorage struct {
+// objectStorage handles S3-compatible object storage operations
+type objectStorage struct {
 	client     *s3.Client
 	bucketName string
 }
 
 // NewObjectStorage creates a new ObjectStorage instance
-func NewObjectStorage(config ObjectStorageConfig) *ObjectStorage {
+func NewObjectStorage(config objectStorageConfig) *objectStorage {
 	// Extract region from endpoint URL
 	region := "us-east-1" // default
 	if strings.Contains(config.EndpointURL, "amazonaws.com") {
@@ -75,14 +75,14 @@ func NewObjectStorage(config ObjectStorageConfig) *ObjectStorage {
 		UsePathStyle: true,
 	})
 
-	return &ObjectStorage{
+	return &objectStorage{
 		client:     client,
 		bucketName: bucketName,
 	}
 }
 
 // Upload uploads a file or directory to object storage
-func (objStorage *ObjectStorage) Upload(ctx context.Context, path, organizationID, archiveBasePath string) (string, error) {
+func (objStorage *objectStorage) Upload(ctx context.Context, path, organizationID, archiveBasePath string) (string, error) {
 	// Check if path exists
 	if _, err := objStorage.statPath(path); err != nil {
 		return "", errors.NewDaytonaError(fmt.Sprintf("Path does not exist: %s", path), 0, nil)
@@ -116,12 +116,12 @@ func (objStorage *ObjectStorage) Upload(ctx context.Context, path, organizationI
 }
 
 // statPath gets file info for a path
-func (objStorage *ObjectStorage) statPath(path string) (os.FileInfo, error) {
+func (objStorage *objectStorage) statPath(path string) (os.FileInfo, error) {
 	return os.Stat(path)
 }
 
 // computeHashForPath computes MD5 hash for a file or directory
-func (objStorage *ObjectStorage) computeHashForPath(pathStr, archiveBasePath string) (string, error) {
+func (objStorage *objectStorage) computeHashForPath(pathStr, archiveBasePath string) (string, error) {
 	absPath, err := filepath.Abs(pathStr)
 	if err != nil {
 		return "", errors.NewDaytonaError(fmt.Sprintf("Failed to get absolute path: %v", err), 0, nil)
@@ -192,7 +192,7 @@ func (objStorage *ObjectStorage) computeHashForPath(pathStr, archiveBasePath str
 }
 
 // folderExistsInS3 checks if a folder exists in S3
-func (objStorage *ObjectStorage) folderExistsInS3(ctx context.Context, prefix string) (bool, error) {
+func (objStorage *objectStorage) folderExistsInS3(ctx context.Context, prefix string) (bool, error) {
 	result, err := objStorage.client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
 		Bucket:  aws.String(objStorage.bucketName),
 		Prefix:  aws.String(prefix),
@@ -206,7 +206,7 @@ func (objStorage *ObjectStorage) folderExistsInS3(ctx context.Context, prefix st
 }
 
 // uploadAsTar creates a tar archive and uploads it to S3
-func (objStorage *ObjectStorage) uploadAsTar(ctx context.Context, s3Key, sourcePath, archiveBasePath string) error {
+func (objStorage *objectStorage) uploadAsTar(ctx context.Context, s3Key, sourcePath, archiveBasePath string) error {
 	// Create tar archive in memory
 	var buf bytes.Buffer
 	tarWriter := tar.NewWriter(&buf)

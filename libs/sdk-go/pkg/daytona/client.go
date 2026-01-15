@@ -720,7 +720,7 @@ func (c *Client) processImageContext(ctx context.Context, image *Image) ([]strin
 	}
 
 	// Create object storage client
-	objStorage := NewObjectStorage(ObjectStorageConfig{
+	objStorage := NewObjectStorage(objectStorageConfig{
 		EndpointURL:     creds.StorageURL,
 		AccessKeyID:     creds.AccessKey,
 		SecretAccessKey: creds.Secret,
