@@ -394,10 +394,13 @@ func flushToChannel(data []byte, dataType string, stdout, stderr chan<- string) 
 		return
 	}
 	text := string(data)
-	if dataType == "stdout" {
+	switch dataType {
+	case "stdout":
 		stdout <- text
-	} else if dataType == "stderr" {
+	case "stderr":
 		stderr <- text
+	default:
+		// Drop unknown data type
 	}
 }
 

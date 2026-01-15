@@ -175,7 +175,7 @@ func TestNewClientWithConfig(t *testing.T) {
 			},
 		},
 		{
-			name: "falls back to env vars when config fields are empty",
+			name:   "falls back to env vars when config fields are empty",
 			config: &types.DaytonaConfig{
 				// Empty config
 			},
@@ -188,8 +188,8 @@ func TestNewClientWithConfig(t *testing.T) {
 			},
 		},
 		{
-			name:          "nil config uses environment variables",
-			config:        nil,
+			name:   "nil config uses environment variables",
+			config: nil,
 			envVars: map[string]string{
 				"DAYTONA_API_KEY": "env-api-key",
 			},
@@ -707,23 +707,6 @@ func TestDefaultLanguage(t *testing.T) {
 
 func intPtr(i int) *int {
 	return &i
-}
-
-func stringPtr(s string) *string {
-	return &s
-}
-
-// Mock helpers for testing
-
-type mockHTTPClient struct {
-	DoFunc func(req *http.Request) (*http.Response, error)
-}
-
-func (m *mockHTTPClient) Do(req *http.Request) (*http.Response, error) {
-	if m.DoFunc != nil {
-		return m.DoFunc(req)
-	}
-	return nil, fmt.Errorf("DoFunc not implemented")
 }
 
 // TestClientTimeout tests HTTP client timeout configuration
