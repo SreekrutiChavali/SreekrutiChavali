@@ -8,28 +8,37 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "{projectRoot}",
-        "command": "task build"
+        "commands": [
+          "go mod download",
+          "go build -v ./..."
+        ]
       }
     },
     "tidy": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "{projectRoot}",
-        "command": "task tidy"
+        "command": "go mod tidy"
       }
     },
     "clean": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "{projectRoot}",
-        "command": "task clean"
+        "commands": [
+          "go clean",
+          "rm -rf dist"
+        ]
       }
     },
     "generate:api-client": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "{projectRoot}",
-        "command": "task generate:api-client"
+        "commands": [
+          "npx @openapitools/openapi-generator-cli generate --git-repo-id=daytona --git-user-id=daytonaio -i ../../apps/daemon/pkg/toolbox/docs/swagger.json -g go --additional-properties=packageName=toolbox,isGoSubmodule=true --git-host=github.com -o .",
+          "go mod tidy"
+        ]
       },
       "dependsOn": [
         {
@@ -42,14 +51,23 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "{projectRoot}",
-        "command": "task ci"
+        "commands": [
+          "go mod download",
+          "go build -v ./..."
+        ]
       }
     },
     "all": {
       "executor": "nx:run-commands",
       "options": {
         "cwd": "{projectRoot}",
-        "command": "task all"
+        "commands": [
+          "go clean",
+          "rm -rf dist",
+          "go mod tidy",
+          "go mod download",
+          "go build -v ./..."
+        ]
       }
     }
   },
