@@ -39,7 +39,7 @@ func exampleSnapshotWithLogs() {
 	}
 
 	// Create the snapshot and get the log channel
-	snapshot, logChan, err := client.Snapshot.Create(ctx, params, nil)
+	snapshot, logChan, err := client.Snapshot.Create(ctx, params)
 	if err != nil {
 		log.Fatalf("Failed to create snapshot: %v", err)
 	}
@@ -93,7 +93,7 @@ func exampleSnapshotWithCustomImage() {
 	}
 
 	// Create the snapshot and get the log channel
-	snapshot, logChan, err := client.Snapshot.Create(ctx, params, nil)
+	snapshot, logChan, err := client.Snapshot.Create(ctx, params)
 	if err != nil {
 		log.Fatalf("Failed to create snapshot: %v", err)
 	}
