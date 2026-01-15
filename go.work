@@ -10,4 +10,5 @@ use (
 	./libs/common-go
 	./libs/computer-use
 	./libs/sdk-go
+	./libs/toolbox-api-go
 )
