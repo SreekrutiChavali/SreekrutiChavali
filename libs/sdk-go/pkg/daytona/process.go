@@ -4,6 +4,7 @@
 package daytona
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"time"
@@ -14,6 +15,14 @@ import (
 	"github.com/daytonaio/daytona/libs/toolbox-api-go"
 	"github.com/gorilla/websocket"
 )
+
+// 3-byte multiplexing markers inserted by the shell labelers
+var (
+	stdoutPrefixBytes = []byte{0x01, 0x01, 0x01}
+	stderrPrefixBytes = []byte{0x02, 0x02, 0x02}
+)
+
+const maxPrefixLen = 3
 
 // ProcessService provides process execution operations for a sandbox
 type ProcessService struct {
@@ -233,6 +242,163 @@ func (p *ProcessService) GetSessionCommandLogs(ctx context.Context, sessionID, c
 	return map[string]any{
 		"logs": logs,
 	}, nil
+}
+
+// GetSessionCommandLogsStream streams the logs of a command as they become available.
+// The stdout and stderr channels receive log chunks as strings.
+// Both channels are closed when the stream ends or an error occurs.
+// The caller should provide buffered channels to avoid blocking.
+//
+// Example:
+//
+//	stdout := make(chan string, 100)
+//	stderr := make(chan string, 100)
+//
+//	go func() {
+//		err := process.GetSessionCommandLogsStream(ctx, sessionID, commandID, stdout, stderr)
+//		if err != nil {
+//			log.Printf("Stream error: %v", err)
+//		}
+//	}()
+//
+//	for {
+//		select {
+//		case chunk, ok := <-stdout:
+//			if !ok {
+//				stdout = nil
+//			} else {
+//				fmt.Print(chunk)
+//			}
+//		case chunk, ok := <-stderr:
+//			if !ok {
+//				stderr = nil
+//			} else {
+//				fmt.Fprint(os.Stderr, chunk)
+//			}
+//		}
+//		if stdout == nil && stderr == nil {
+//			break
+//		}
+//	}
+func (p *ProcessService) GetSessionCommandLogsStream(ctx context.Context, sessionID, commandID string, stdout, stderr chan<- string) error {
+	defer func() {
+		close(stdout)
+		close(stderr)
+	}()
+
+	// Convert HTTP URL to WebSocket URL
+	httpURL := p.toolboxClient.GetConfig().Servers[0].URL
+	wsURL := common.ConvertToWebSocketURL(httpURL)
+
+	// Get authentication headers from the toolbox client configuration
+	headers := make(map[string][]string)
+	cfg := p.toolboxClient.GetConfig()
+	for key, value := range cfg.DefaultHeader {
+		headers[key] = []string{value}
+	}
+
+	// Connect to WebSocket with follow=true to stream logs
+	wsEndpoint := fmt.Sprintf("%s/process/session/%s/command/%s/logs?follow=true", wsURL, sessionID, commandID)
+	conn, _, err := websocket.DefaultDialer.DialContext(ctx, wsEndpoint, headers)
+	if err != nil {
+		return errors.NewDaytonaError(fmt.Sprintf("Failed to connect to log stream: %v", err), 0, nil)
+	}
+	defer conn.Close()
+
+	// Process the WebSocket stream and demux stdout/stderr
+	return processWebsocketStream(ctx, conn, stdout, stderr)
+}
+
+// processWebsocketStream demultiplexes a WebSocket stream into separate stdout and stderr channels.
+func processWebsocketStream(ctx context.Context, conn *websocket.Conn, stdout, stderr chan<- string) error {
+	var buf []byte
+	var currentType string // "", "stdout", or "stderr"
+
+	flush := func() {
+		if len(buf) > 0 && currentType != "" {
+			flushToChannel(buf, currentType, stdout, stderr)
+			buf = nil
+		}
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			flush()
+			return ctx.Err()
+		default:
+		}
+
+		// Read message from WebSocket
+		_, message, err := conn.ReadMessage()
+		if err != nil {
+			flush()
+			// Handle normal closure
+			if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
+				return nil
+			}
+			return errors.NewDaytonaError(fmt.Sprintf("WebSocket read error: %v", err), 0, nil)
+		}
+
+		// Nothing to process, continue
+		if len(message) == 0 {
+			continue
+		}
+
+		buf = append(buf, message...)
+
+		// Process buffer looking for markers
+		for {
+			stdoutIdx := bytes.Index(buf, stdoutPrefixBytes)
+			stderrIdx := bytes.Index(buf, stderrPrefixBytes)
+
+			// Find nearest marker
+			nextIdx := -1
+			var nextType string
+			var markerLen int
+
+			if stdoutIdx != -1 && (stderrIdx == -1 || stdoutIdx < stderrIdx) {
+				nextIdx, nextType, markerLen = stdoutIdx, "stdout", len(stdoutPrefixBytes)
+			} else if stderrIdx != -1 {
+				nextIdx, nextType, markerLen = stderrIdx, "stderr", len(stderrPrefixBytes)
+			}
+
+			if nextIdx == -1 {
+				// No marker found - emit all but last (maxPrefixLen-1) bytes
+				// to handle potential partial marker split across messages
+				if len(buf) > maxPrefixLen-1 {
+					emitLen := len(buf) - (maxPrefixLen - 1)
+					if currentType != "" {
+						flushToChannel(buf[:emitLen], currentType, stdout, stderr)
+					}
+					buf = buf[emitLen:]
+				}
+				break
+			}
+
+			// Emit bytes before marker
+			if nextIdx > 0 && currentType != "" {
+				flushToChannel(buf[:nextIdx], currentType, stdout, stderr)
+			}
+
+			// Skip marker and switch type
+			buf = buf[nextIdx+markerLen:]
+			currentType = nextType
+		}
+	}
+}
+
+// flushToChannel sends data to the appropriate channel based on the data type
+func flushToChannel(data []byte, dataType string, stdout, stderr chan<- string) {
+	if len(data) == 0 {
+		return
+	}
+	text := string(data)
+	if dataType == "stdout" {
+		stdout <- text
+	} else if dataType == "stderr" {
+		stderr <- text
+	}
 }
 
 // PtySessionOptions holds optional parameters for CreatePtySession
