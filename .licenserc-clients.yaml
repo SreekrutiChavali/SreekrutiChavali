@@ -32,6 +32,6 @@ header:
     - 'libs/toolbox-api-client/**'
     - 'libs/toolbox-api-client-python/**'
     - 'libs/toolbox-api-client-python-async/**'
-    - 'libs/toolbox-api-client-go/**'
+    - 'libs/toolbox-api-go/**'
 
   comment: on-failure
