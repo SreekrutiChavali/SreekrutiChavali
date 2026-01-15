@@ -190,7 +190,7 @@ type ExecutionArtifacts struct {
 type ExecutionResult struct {
 	Stdout string
 	Stderr string
-	Charts []Chart        // Optional charts from matplotlib
+	Charts []Chart         // Optional charts from matplotlib
 	Error  *ExecutionError // nil = success, non-nil = execution failed
 }
 

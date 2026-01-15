@@ -335,4 +335,3 @@ func TestProcessWebsocketStreamNoMarkerAtStart(t *testing.T) {
 
 	assert.Equal(t, "kept data\n", stdoutBuilder.String())
 }
-

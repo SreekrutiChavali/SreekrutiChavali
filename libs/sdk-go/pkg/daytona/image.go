@@ -44,8 +44,6 @@ func FromDockerfile(dockerfile string) *Image {
 	}
 }
 
-
-
 // PipInstallOptions holds optional parameters for pip install
 type PipInstallOptions struct {
 	findLinks      []string
