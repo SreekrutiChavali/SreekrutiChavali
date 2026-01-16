@@ -15,7 +15,7 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "{projectRoot}",
-        "command": "go test -v -race -coverprofile=coverage.out ./..."
+        "command": "go test -v -race ./..."
       },
       "dependsOn": ["build"]
     },
@@ -97,9 +97,10 @@
       "options": {
         "cwd": "{projectRoot}",
         "commands": [
-          "gomarkdoc ./pkg/daytona | sed '1s/^/---\\ntitle: \"Daytona\"\\nhideTitleOnPage: true\\n---\\n\\n/' | sed 's/<!-- \\(.*\\) -->/{\\/* \\1 *\\/}/g' > ../../apps/docs/src/content/docs/en/go-sdk/daytona.mdx",
-          "gomarkdoc ./pkg/types | sed '1s/^/---\\ntitle: \"Types\"\\nhideTitleOnPage: true\\n---\\n\\n/' | sed 's/<!-- \\(.*\\) -->/{\\/* \\1 *\\/}/g' > ../../apps/docs/src/content/docs/en/go-sdk/types.mdx",
-          "gomarkdoc ./pkg/errors | sed '1s/^/---\\ntitle: \"Errors\"\\nhideTitleOnPage: true\\n---\\n\\n/' | sed 's/<!-- \\(.*\\) -->/{\\/* \\1 *\\/}/g' > ../../apps/docs/src/content/docs/en/go-sdk/errors.mdx"
+          "gomarkdoc --template-file file=templates/file.gotxt --template-file example=templates/example.gotxt -o ../../apps/docs/src/content/docs/en/go-sdk/daytona.mdx ./pkg/daytona",
+          "gomarkdoc --template-file file=templates/file.gotxt --template-file example=templates/example.gotxt -o ../../apps/docs/src/content/docs/en/go-sdk/types.mdx ./pkg/types",
+          "gomarkdoc --template-file file=templates/file.gotxt --template-file example=templates/example.gotxt -o ../../apps/docs/src/content/docs/en/go-sdk/errors.mdx ./pkg/errors",
+          "gomarkdoc --template-file file=templates/file.gotxt --template-file example=templates/example.gotxt -o ../../apps/docs/src/content/docs/en/go-sdk/options.mdx ./pkg/options"
         ]
       },
       "dependsOn": ["install-gomarkdoc"]
