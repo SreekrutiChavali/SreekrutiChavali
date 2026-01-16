@@ -11,5 +11,11 @@ import (
 //go:embed VERSION
 var version string
 
-// Version returns the SDK version
+// Version is the semantic version of the Daytona SDK.
+//
+// This value is embedded at build time from the VERSION file.
+//
+// Example:
+//
+//	fmt.Printf("Daytona SDK version: %s\n", daytona.Version)
 var Version = strings.TrimSpace(version)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/daytona"
+	"github.com/daytonaio/daytona/libs/sdk-go/pkg/options"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/types"
 )
 
@@ -62,7 +63,7 @@ func main() {
 			log.Printf("[BUILD] %s\n", logLine)
 		}
 	}()
-	sandbox, err := client.Create(ctx, params, daytona.WithLogChannel(logChan))
+	sandbox, err := client.Create(ctx, params, options.WithLogChannel(logChan))
 	if err != nil {
 		log.Printf("Failed to create sandbox with volume: %v", err)
 		// Clean up volume and exit

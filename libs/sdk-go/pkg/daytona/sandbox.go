@@ -13,38 +13,74 @@ import (
 	"github.com/daytonaio/daytona/libs/toolbox-api-go"
 )
 
-// Daytona Sandbox
+// Sandbox represents a Daytona sandbox environment.
+//
+// A Sandbox provides an isolated development environment with file system, git,
+// process execution, code interpretation, and desktop automation capabilities.
+// Sandboxes can be started, stopped, archived, and deleted.
+//
+// Access sandbox capabilities through the service fields:
+//   - FileSystem: File and directory operations
+//   - Git: Git repository operations
+//   - Process: Command execution and PTY sessions
+//   - CodeInterpreter: Python code execution
+//   - ComputerUse: Desktop automation (mouse, keyboard, screenshots)
+//
+// Example:
+//
+//	// Create and use a sandbox
+//	sandbox, err := client.Create(ctx)
+//	if err != nil {
+//	    return err
+//	}
+//	defer sandbox.Delete(ctx)
+//
+//	// Execute a command
+//	result, err := sandbox.Process.ExecuteCommand(ctx, "echo 'Hello'")
+//
+//	// Work with files
+//	err = sandbox.FileSystem.UploadFile(ctx, "local.txt", "/home/user/remote.txt")
 type Sandbox struct {
 	client        *Client
-	ID            string
-	Name          string
-	State         apiclient.SandboxState
-	ToolboxClient *toolbox.APIClient
+	ID            string                 // Unique sandbox identifier
+	Name          string                 // Human-readable sandbox name
+	State         apiclient.SandboxState // Current sandbox state
+	ToolboxClient *toolbox.APIClient     // Internal API client
 
-	// Auto-archive interval in minutes
+	// AutoArchiveInterval is the time in minutes after stopping before auto-archiving.
+	// Set to 0 to disable auto-archiving.
 	AutoArchiveInterval int
-	// Auto-delete interval in minutes (negative value means disabled, 0 means delete immediately upon stopping)
+
+	// AutoDeleteInterval is the time in minutes after stopping before auto-deletion.
+	// Set to -1 to disable auto-deletion.
+	// Set to 0 to delete immediately upon stopping.
 	AutoDeleteInterval int
-	// Whether to block all network access for the sandbox
+
+	// NetworkBlockAll blocks all network access when true.
 	NetworkBlockAll bool
-	// Comma-separated list of allowed CIDR network addresses for the sandbox
+
+	// NetworkAllowList is a comma-separated list of allowed CIDR addresses.
 	NetworkAllowList *string
 
-	FileSystem      *FileSystemService
-	Git             *GitService
-	Process         *ProcessService
-	CodeInterpreter *CodeInterpreterService
-	ComputerUse     *ComputerUseService
+	FileSystem      *FileSystemService      // File system operations
+	Git             *GitService             // Git operations
+	Process         *ProcessService         // Process and PTY operations
+	CodeInterpreter *CodeInterpreterService // Python code execution
+	ComputerUse     *ComputerUseService     // Desktop automation
 }
 
-// PaginatedSandboxes represents a paginated list of sandboxes
+// PaginatedSandboxes represents a paginated list of sandboxes.
 type PaginatedSandboxes struct {
-	Items      []*Sandbox
-	Total      int
-	Page       int
-	TotalPages int
+	Items      []*Sandbox // Sandboxes in this page
+	Total      int        // Total number of sandboxes
+	Page       int        // Current page number
+	TotalPages int        // Total number of pages
 }
 
+// NewSandbox creates a new Sandbox instance.
+//
+// This is typically called internally by the SDK. Users should create sandboxes
+// using [Client.Create] rather than calling this directly.
 func NewSandbox(client *Client, toolboxClient *toolbox.APIClient, ID string, Name string, State apiclient.SandboxState, autoArchiveInterval int, autoDeleteInterval int, networkBlockAll bool, networkAllowList *string) *Sandbox {
 	return &Sandbox{
 		client:              client,
@@ -64,7 +100,18 @@ func NewSandbox(client *Client, toolboxClient *toolbox.APIClient, ID string, Nam
 	}
 }
 
-// RefreshData refreshes the sandbox data from the API
+// RefreshData refreshes the sandbox data from the API.
+//
+// This updates the sandbox's State and other properties from the server.
+// Useful for checking if the sandbox state has changed.
+//
+// Example:
+//
+//	err := sandbox.RefreshData(ctx)
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Printf("Current state: %s\n", sandbox.State)
 func (s *Sandbox) RefreshData(ctx context.Context) error {
 	authCtx := s.client.getAuthContext(ctx)
 	sandboxResp, httpResp, err := s.client.apiClient.SandboxAPI.GetSandbox(authCtx, s.ID).Execute()
@@ -91,7 +138,15 @@ func (s *Sandbox) RefreshData(ctx context.Context) error {
 	return nil
 }
 
-// GetUserHomeDir gets the user's home directory path
+// GetUserHomeDir returns the user's home directory path in the sandbox.
+//
+// Example:
+//
+//	homeDir, err := sandbox.GetUserHomeDir(ctx)
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Printf("Home directory: %s\n", homeDir) // e.g., "/home/daytona"
 func (s *Sandbox) GetUserHomeDir(ctx context.Context) (string, error) {
 
 	resp, httpResp, err := s.ToolboxClient.InfoAPI.GetUserHomeDir(ctx).Execute()
@@ -102,6 +157,15 @@ func (s *Sandbox) GetUserHomeDir(ctx context.Context) (string, error) {
 	return resp.GetDir(), nil
 }
 
+// GetWorkingDir returns the current working directory in the sandbox.
+//
+// Example:
+//
+//	workDir, err := sandbox.GetWorkingDir(ctx)
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Printf("Working directory: %s\n", workDir)
 func (s *Sandbox) GetWorkingDir(ctx context.Context) (string, error) {
 	resp, httpResp, err := s.ToolboxClient.InfoAPI.GetWorkDir(ctx).Execute()
 	if err != nil {
@@ -111,10 +175,33 @@ func (s *Sandbox) GetWorkingDir(ctx context.Context) (string, error) {
 	return resp.GetDir(), nil
 }
 
+// Start starts the sandbox with a default timeout of 60 seconds.
+//
+// If the sandbox is already running, this is a no-op.
+// For custom timeout, use [Sandbox.StartWithTimeout].
+//
+// Example:
+//
+//	err := sandbox.Start(ctx)
+//	if err != nil {
+//	    return err
+//	}
+//	// Sandbox is now running
 func (s *Sandbox) Start(ctx context.Context) error {
 	return s.StartWithTimeout(ctx, 60*time.Second)
 }
 
+// StartWithTimeout starts the sandbox with a custom timeout.
+//
+// The method blocks until the sandbox reaches the "started" state or the timeout
+// is exceeded.
+//
+// Example:
+//
+//	err := sandbox.StartWithTimeout(ctx, 2*time.Minute)
+//	if err != nil {
+//	    return err
+//	}
 func (s *Sandbox) StartWithTimeout(ctx context.Context, timeout time.Duration) error {
 	if timeout <= 0 {
 		return errors.NewDaytonaError("Timeout must be non-negative", 0, nil)
@@ -133,10 +220,26 @@ func (s *Sandbox) StartWithTimeout(ctx context.Context, timeout time.Duration) e
 	return s.WaitForStart(ctx, timeout)
 }
 
+// Stop stops the sandbox with a default timeout of 60 seconds.
+//
+// Stopping a sandbox preserves its state. Use [Sandbox.Start] to resume.
+// For custom timeout, use [Sandbox.StopWithTimeout].
+//
+// Example:
+//
+//	err := sandbox.Stop(ctx)
 func (s *Sandbox) Stop(ctx context.Context) error {
 	return s.StopWithTimeout(ctx, 60*time.Second)
 }
 
+// StopWithTimeout stops the sandbox with a custom timeout.
+//
+// The method blocks until the sandbox reaches the "stopped" state or the timeout
+// is exceeded.
+//
+// Example:
+//
+//	err := sandbox.StopWithTimeout(ctx, 2*time.Minute)
 func (s *Sandbox) StopWithTimeout(ctx context.Context, timeout time.Duration) error {
 	if timeout <= 0 {
 		return errors.NewDaytonaError("Timeout must be non-negative", 0, nil)
@@ -155,10 +258,23 @@ func (s *Sandbox) StopWithTimeout(ctx context.Context, timeout time.Duration) er
 	return s.WaitForStop(ctx, timeout)
 }
 
+// Delete deletes the sandbox with a default timeout of 60 seconds.
+//
+// This operation is irreversible. All data in the sandbox will be lost.
+// For custom timeout, use [Sandbox.DeleteWithTimeout].
+//
+// Example:
+//
+//	err := sandbox.Delete(ctx)
 func (s *Sandbox) Delete(ctx context.Context) error {
 	return s.DeleteWithTimeout(ctx, 60*time.Second)
 }
 
+// DeleteWithTimeout deletes the sandbox with a custom timeout.
+//
+// Example:
+//
+//	err := sandbox.DeleteWithTimeout(ctx, 2*time.Minute)
 func (s *Sandbox) DeleteWithTimeout(ctx context.Context, timeout time.Duration) error {
 	if timeout <= 0 {
 		return errors.NewDaytonaError("Timeout must be non-negative", 0, nil)
@@ -177,9 +293,19 @@ func (s *Sandbox) DeleteWithTimeout(ctx context.Context, timeout time.Duration) 
 	return nil
 }
 
-// Archive archives the sandbox, making it inactive and preserving its state.
-// When sandboxes are archived, the entire filesystem state is moved to cost-effective
-// object storage, making it possible to keep sandboxes available for an extended period.
+// Archive archives the sandbox, preserving its state in cost-effective storage.
+//
+// When sandboxes are archived, the entire filesystem state is moved to object
+// storage, making it possible to keep sandboxes available for extended periods
+// at reduced cost. Use [Sandbox.Start] to unarchive and resume.
+//
+// Example:
+//
+//	err := sandbox.Archive(ctx)
+//	if err != nil {
+//	    return err
+//	}
+//	// Sandbox is now archived and can be restored later
 func (s *Sandbox) Archive(ctx context.Context) error {
 	authCtx := s.client.getAuthContext(ctx)
 	_, httpResp, err := s.client.apiClient.SandboxAPI.ArchiveSandbox(authCtx, s.ID).Execute()
@@ -190,7 +316,18 @@ func (s *Sandbox) Archive(ctx context.Context) error {
 	return s.RefreshData(ctx)
 }
 
-// WaitForStart waits for the sandbox to start
+// WaitForStart waits for the sandbox to reach the "started" state.
+//
+// This method polls the sandbox state until it's started, encounters an error
+// state, or the timeout is exceeded.
+//
+// Example:
+//
+//	err := sandbox.WaitForStart(ctx, 2*time.Minute)
+//	if err != nil {
+//	    return err
+//	}
+//	// Sandbox is now running
 func (s *Sandbox) WaitForStart(ctx context.Context, timeout time.Duration) error {
 	if timeout <= 0 {
 		return errors.NewDaytonaError("Timeout must be non-negative", 0, nil)
@@ -222,7 +359,13 @@ func (s *Sandbox) WaitForStart(ctx context.Context, timeout time.Duration) error
 	}
 }
 
-// WaitForStop waits for the sandbox to stop
+// WaitForStop waits for the sandbox to reach the "stopped" state.
+//
+// This method polls the sandbox state until it's stopped or the timeout is exceeded.
+//
+// Example:
+//
+//	err := sandbox.WaitForStop(ctx, 2*time.Minute)
 func (s *Sandbox) WaitForStop(ctx context.Context, timeout time.Duration) error {
 	if timeout <= 0 {
 		return errors.NewDaytonaError("Timeout must be non-negative", 0, nil)
@@ -251,7 +394,18 @@ func (s *Sandbox) WaitForStop(ctx context.Context, timeout time.Duration) error 
 	}
 }
 
-// SetLabels sets custom labels on the sandbox
+// SetLabels sets custom labels on the sandbox.
+//
+// Labels are key-value pairs that can be used for organization and filtering.
+// This replaces all existing labels.
+//
+// Example:
+//
+//	err := sandbox.SetLabels(ctx, map[string]string{
+//	    "environment": "development",
+//	    "team": "backend",
+//	    "project": "api-server",
+//	})
 func (s *Sandbox) SetLabels(ctx context.Context, labels map[string]string) error {
 	sandboxLabels := apiclient.SandboxLabels{
 		Labels: labels,
@@ -269,7 +423,22 @@ func (s *Sandbox) SetLabels(ctx context.Context, labels map[string]string) error
 	return s.RefreshData(ctx)
 }
 
-// GetPreviewLink gets a port preview URL
+// GetPreviewLink returns a URL for accessing a port on the sandbox.
+//
+// The preview URL allows external access to services running on the specified
+// port within the sandbox.
+//
+// Example:
+//
+//	// Start a web server on port 3000 in the sandbox
+//	sandbox.Process.ExecuteCommand(ctx, "python -m http.server 3000 &")
+//
+//	// Get the preview URL
+//	url, err := sandbox.GetPreviewLink(ctx, 3000)
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Printf("Access at: %s\n", url)
 func (s *Sandbox) GetPreviewLink(ctx context.Context, port int) (string, error) {
 	result, httpResp, err := s.client.apiClient.SandboxAPI.GetPortPreviewUrl(
 		s.client.getAuthContext(ctx),
@@ -285,8 +454,20 @@ func (s *Sandbox) GetPreviewLink(ctx context.Context, port int) (string, error) 
 }
 
 // SetAutoArchiveInterval sets the auto-archive interval in minutes.
-// The sandbox will be automatically archived after being stopped for this many minutes.
-// Set to 0 to disable auto-archiving (never archive).
+//
+// The sandbox will be automatically archived after being stopped for this
+// many minutes. Set to 0 to disable auto-archiving (sandbox will never
+// auto-archive).
+//
+// Example:
+//
+//	// Archive after 30 minutes of being stopped
+//	interval := 30
+//	err := sandbox.SetAutoArchiveInterval(ctx, &interval)
+//
+//	// Disable auto-archiving
+//	interval := 0
+//	err := sandbox.SetAutoArchiveInterval(ctx, &interval)
 func (s *Sandbox) SetAutoArchiveInterval(ctx context.Context, intervalMinutes *int) error {
 	if intervalMinutes == nil {
 		return errors.NewDaytonaError("intervalMinutes cannot be nil", 0, nil)
@@ -307,9 +488,27 @@ func (s *Sandbox) SetAutoArchiveInterval(ctx context.Context, intervalMinutes *i
 }
 
 // SetAutoDeleteInterval sets the auto-delete interval in minutes.
-// The sandbox will be automatically deleted after being stopped for this many minutes.
-// Set to -1 to disable auto-deletion.
-// Set to 0 to delete immediately upon stopping.
+//
+// The sandbox will be automatically deleted after being stopped for this
+// many minutes.
+//
+// Special values:
+//   - -1: Disable auto-deletion (sandbox will never auto-delete)
+//   - 0: Delete immediately upon stopping
+//
+// Example:
+//
+//	// Delete after 60 minutes of being stopped
+//	interval := 60
+//	err := sandbox.SetAutoDeleteInterval(ctx, &interval)
+//
+//	// Delete immediately when stopped
+//	interval := 0
+//	err := sandbox.SetAutoDeleteInterval(ctx, &interval)
+//
+//	// Never auto-delete
+//	interval := -1
+//	err := sandbox.SetAutoDeleteInterval(ctx, &interval)
 func (s *Sandbox) SetAutoDeleteInterval(ctx context.Context, intervalMinutes *int) error {
 	if intervalMinutes == nil {
 		return errors.NewDaytonaError("intervalMinutes cannot be nil", 0, nil)

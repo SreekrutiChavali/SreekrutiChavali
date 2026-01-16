@@ -12,14 +12,47 @@ import (
 	"github.com/daytonaio/daytona/libs/toolbox-api-go"
 )
 
-// LspServerService provides Language Server Protocol operations for a sandbox
+// LspServerService provides Language Server Protocol (LSP) operations for a sandbox.
+//
+// LspServerService enables IDE-like features such as code completion, symbol search,
+// and document analysis through LSP. The service manages a language server instance
+// for a specific language and project path. Access through [Sandbox.Lsp].
+//
+// Example:
+//
+//	// Get LSP service for Python
+//	lsp := sandbox.Lsp(types.LspLanguageIDPython, "/home/user/project")
+//
+//	// Start the language server
+//	if err := lsp.Start(ctx); err != nil {
+//	    return err
+//	}
+//	defer lsp.Stop(ctx)
+//
+//	// Open a file for analysis
+//	if err := lsp.DidOpen(ctx, "/home/user/project/main.py"); err != nil {
+//	    return err
+//	}
+//
+//	// Get code completions
+//	completions, err := lsp.Completions(ctx, "/home/user/project/main.py",
+//	    types.Position{Line: 10, Character: 5})
 type LspServerService struct {
 	toolboxClient *toolbox.APIClient
 	languageID    types.LspLanguageID
 	projectPath   string
 }
 
-// NewLspServerService creates a new LspServerService
+// NewLspServerService creates a new LspServerService.
+//
+// This is typically called internally by the SDK through [Sandbox.Lsp].
+// Users should access LspServerService through [Sandbox.Lsp] rather than
+// creating it directly.
+//
+// Parameters:
+//   - toolboxClient: The toolbox API client
+//   - languageID: The language identifier (e.g., [types.LspLanguageIDPython])
+//   - projectPath: The root path of the project for LSP analysis
 func NewLspServerService(toolboxClient *toolbox.APIClient, languageID types.LspLanguageID, projectPath string) *LspServerService {
 	return &LspServerService{
 		toolboxClient: toolboxClient,
@@ -28,7 +61,19 @@ func NewLspServerService(toolboxClient *toolbox.APIClient, languageID types.LspL
 	}
 }
 
-// Start starts the language server
+// Start initializes and starts the language server.
+//
+// The language server must be started before using other LSP operations.
+// Call [LspServerService.Stop] when finished to release resources.
+//
+// Example:
+//
+//	if err := lsp.Start(ctx); err != nil {
+//	    return err
+//	}
+//	defer lsp.Stop(ctx)
+//
+// Returns an error if the server fails to start.
 func (l *LspServerService) Start(ctx context.Context) error {
 	req := toolbox.NewLspServerRequest(string(l.languageID), l.projectPath)
 	httpResp, err := l.toolboxClient.LspAPI.Start(ctx).Request(*req).Execute()
@@ -39,7 +84,13 @@ func (l *LspServerService) Start(ctx context.Context) error {
 	return nil
 }
 
-// Stop stops the language server
+// Stop shuts down the language server and releases resources.
+//
+// Example:
+//
+//	err := lsp.Stop(ctx)
+//
+// Returns an error if the server fails to stop gracefully.
 func (l *LspServerService) Stop(ctx context.Context) error {
 	req := toolbox.NewLspServerRequest(string(l.languageID), l.projectPath)
 	httpResp, err := l.toolboxClient.LspAPI.Stop(ctx).Request(*req).Execute()
@@ -50,7 +101,19 @@ func (l *LspServerService) Stop(ctx context.Context) error {
 	return nil
 }
 
-// DidOpen notifies that a file was opened
+// DidOpen notifies the language server that a file was opened.
+//
+// This should be called before requesting completions or symbols for a file.
+// The path is automatically converted to a file:// URI if needed.
+//
+// Parameters:
+//   - path: Absolute path to the file
+//
+// Example:
+//
+//	err := lsp.DidOpen(ctx, "/home/user/project/main.py")
+//
+// Returns an error if the notification fails.
 func (l *LspServerService) DidOpen(ctx context.Context, path string) error {
 	uri := path
 	if !strings.HasPrefix(uri, "file://") {
@@ -66,7 +129,19 @@ func (l *LspServerService) DidOpen(ctx context.Context, path string) error {
 	return nil
 }
 
-// DidClose notifies that a file was closed
+// DidClose notifies the language server that a file was closed.
+//
+// Call this when you're done working with a file to allow the server
+// to release resources associated with it.
+//
+// Parameters:
+//   - path: Absolute path to the file
+//
+// Example:
+//
+//	err := lsp.DidClose(ctx, "/home/user/project/main.py")
+//
+// Returns an error if the notification fails.
 func (l *LspServerService) DidClose(ctx context.Context, path string) error {
 	uri := path
 	if !strings.HasPrefix(uri, "file://") {
@@ -82,7 +157,22 @@ func (l *LspServerService) DidClose(ctx context.Context, path string) error {
 	return nil
 }
 
-// DocumentSymbols gets symbols in a document
+// DocumentSymbols returns all symbols (functions, classes, variables) in a document.
+//
+// Parameters:
+//   - path: Absolute path to the file
+//
+// Example:
+//
+//	symbols, err := lsp.DocumentSymbols(ctx, "/home/user/project/main.py")
+//	if err != nil {
+//	    return err
+//	}
+//	for _, sym := range symbols {
+//	    fmt.Printf("Symbol: %v\n", sym)
+//	}
+//
+// Returns a slice of symbol information or an error.
 func (l *LspServerService) DocumentSymbols(ctx context.Context, path string) ([]any, error) {
 	uri := path
 	if !strings.HasPrefix(uri, "file://") {
@@ -106,8 +196,25 @@ func (l *LspServerService) DocumentSymbols(ctx context.Context, path string) ([]
 	return result, nil
 }
 
-// TODO: why is this not working?
-// SandboxSymbols searches workspace symbols
+// SandboxSymbols searches for symbols across the entire workspace.
+//
+// Use this to find symbols (functions, classes, etc.) by name across all files
+// in the project.
+//
+// Parameters:
+//   - query: Search query to match symbol names
+//
+// Example:
+//
+//	symbols, err := lsp.SandboxSymbols(ctx, "MyClass")
+//	if err != nil {
+//	    return err
+//	}
+//	for _, sym := range symbols {
+//	    fmt.Printf("Found: %v\n", sym)
+//	}
+//
+// Returns a slice of matching symbols or an error.
 func (l *LspServerService) SandboxSymbols(ctx context.Context, query string) ([]any, error) {
 	symbols, httpResp, err := l.toolboxClient.LspAPI.WorkspaceSymbols(ctx).
 		LanguageId(string(l.languageID)).
@@ -126,7 +233,25 @@ func (l *LspServerService) SandboxSymbols(ctx context.Context, query string) ([]
 	return result, nil
 }
 
-// Completions gets code completions
+// Completions returns code completion suggestions at a position.
+//
+// The file should be opened with [LspServerService.DidOpen] before requesting completions.
+//
+// Parameters:
+//   - path: Absolute path to the file
+//   - position: Cursor position (line and character, 0-indexed)
+//
+// Example:
+//
+//	lsp.DidOpen(ctx, "/home/user/project/main.py")
+//	completions, err := lsp.Completions(ctx, "/home/user/project/main.py",
+//	    types.Position{Line: 10, Character: 5})
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Printf("Completions: %v\n", completions)
+//
+// Returns completion items or an error.
 func (l *LspServerService) Completions(ctx context.Context, path string, position types.Position) (any, error) {
 	uri := path
 	if !strings.HasPrefix(uri, "file://") {

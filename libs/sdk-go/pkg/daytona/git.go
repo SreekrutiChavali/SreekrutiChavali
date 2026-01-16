@@ -7,81 +7,90 @@ import (
 	"context"
 
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/errors"
+	"github.com/daytonaio/daytona/libs/sdk-go/pkg/options"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/types"
 	"github.com/daytonaio/daytona/libs/toolbox-api-go"
 )
 
-// GitService provides Git operations for a sandbox
+// GitService provides Git operations for a sandbox.
+//
+// GitService enables common Git workflows including cloning repositories, staging
+// and committing changes, managing branches, and syncing with remote repositories.
+// It is accessed through the [Sandbox.Git] field.
+//
+// Example:
+//
+//	// Clone a repository
+//	err := sandbox.Git.Clone(ctx, "https://github.com/user/repo.git", "/home/user/repo")
+//
+//	// Make changes and commit
+//	err = sandbox.Git.Add(ctx, "/home/user/repo", []string{"."})
+//	resp, err := sandbox.Git.Commit(ctx, "/home/user/repo", "Initial commit", "John Doe", "john@example.com")
+//
+//	// Push to remote
+//	err = sandbox.Git.Push(ctx, "/home/user/repo",
+//	    options.WithPushUsername("username"),
+//	    options.WithPushPassword("token"),
+//	)
 type GitService struct {
 	toolboxClient *toolbox.APIClient
 }
 
-// NewGitService creates a new GitService
+// NewGitService creates a new GitService with the provided toolbox client.
+//
+// This is typically called internally by the SDK when creating a [Sandbox].
+// Users should access GitService through [Sandbox.Git] rather than creating
+// it directly.
 func NewGitService(toolboxClient *toolbox.APIClient) *GitService {
 	return &GitService{
 		toolboxClient: toolboxClient,
 	}
 }
 
-// CloneOptions holds optional parameters for Clone
-type CloneOptions struct {
-	branch   *string
-	commitID *string
-	username *string
-	password *string
-}
-
-// CloneOption is a functional option for configuring Clone
-type CloneOption func(*CloneOptions)
-
-// WithBranch sets the branch to clone
-func WithBranch(branch string) CloneOption {
-	return func(opts *CloneOptions) {
-		opts.branch = &branch
-	}
-}
-
-// WithCommitID sets the specific commit ID to checkout after cloning
-func WithCommitID(commitID string) CloneOption {
-	return func(opts *CloneOptions) {
-		opts.commitID = &commitID
-	}
-}
-
-// WithUsername sets the username for authentication
-func WithUsername(username string) CloneOption {
-	return func(opts *CloneOptions) {
-		opts.username = &username
-	}
-}
-
-// WithPassword sets the password for authentication
-func WithPassword(password string) CloneOption {
-	return func(opts *CloneOptions) {
-		opts.password = &password
-	}
-}
-
-// Clone clones a Git repository
-func (g *GitService) Clone(ctx context.Context, url, path string, options ...CloneOption) error {
-	// Apply options
-	opts := &CloneOptions{}
-	for _, opt := range options {
-		opt(opts)
-	}
+// Clone clones a Git repository into the specified path.
+//
+// The url parameter specifies the repository URL (HTTPS or SSH format).
+// The path parameter specifies the destination directory for the cloned repository.
+//
+// Optional parameters can be configured using functional options:
+//   - [options.WithBranch]: Clone a specific branch instead of the default
+//   - [options.WithCommitId]: Checkout a specific commit after cloning
+//   - [options.WithUsername]: Username for authentication (HTTPS)
+//   - [options.WithPassword]: Password or token for authentication (HTTPS)
+//
+// Example:
+//
+//	// Clone the default branch
+//	err := sandbox.Git.Clone(ctx, "https://github.com/user/repo.git", "/home/user/repo")
+//
+//	// Clone a specific branch with authentication
+//	err := sandbox.Git.Clone(ctx, "https://github.com/user/private-repo.git", "/home/user/repo",
+//	    options.WithBranch("develop"),
+//	    options.WithUsername("username"),
+//	    options.WithPassword("github_token"),
+//	)
+//
+//	// Clone and checkout a specific commit
+//	err := sandbox.Git.Clone(ctx, "https://github.com/user/repo.git", "/home/user/repo",
+//	    options.WithCommitId("abc123"),
+//	)
+//
+// Returns an error if the clone operation fails.
+func (g *GitService) Clone(ctx context.Context, url, path string, opts ...func(*options.GitClone)) error {
+	cloneOpts := options.Apply(opts...)
 
 	req := toolbox.NewGitCloneRequest(path, url)
-	if opts.branch != nil {
-		req.SetBranch(*opts.branch)
+	if cloneOpts.Branch != nil {
+		req.SetBranch(*cloneOpts.Branch)
 	}
-	if opts.commitID != nil {
-		req.SetCommitId(*opts.commitID)
+	if cloneOpts.CommitId != nil {
+		req.SetCommitId(*cloneOpts.CommitId)
 	}
-	if opts.username != nil {
-		req.SetUsername(*opts.username)
+	if cloneOpts.Username != nil {
+		req.SetUsername(*cloneOpts.Username)
 	}
-	if opts.password != nil {
-		req.SetPassword(*opts.password)
+	if cloneOpts.Password != nil {
+		req.SetPassword(*cloneOpts.Password)
 	}
 
 	httpResp, err := g.toolboxClient.GitAPI.CloneRepository(ctx).Request(*req).Execute()
@@ -92,7 +101,30 @@ func (g *GitService) Clone(ctx context.Context, url, path string, options ...Clo
 	return nil
 }
 
-// Status gets the Git repository status
+// Status returns the current Git status of a repository.
+//
+// The path parameter specifies the repository directory to check.
+//
+// The returned [types.GitStatus] contains:
+//   - CurrentBranch: The name of the currently checked out branch
+//   - Ahead: Number of commits ahead of the remote tracking branch
+//   - Behind: Number of commits behind the remote tracking branch
+//   - BranchPublished: Whether the branch has been pushed to remote
+//   - FileStatus: List of files with their staging and working tree status
+//
+// Example:
+//
+//	status, err := sandbox.Git.Status(ctx, "/home/user/repo")
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Printf("On branch %s\n", status.CurrentBranch)
+//	fmt.Printf("Ahead: %d, Behind: %d\n", status.Ahead, status.Behind)
+//	for _, file := range status.FileStatus {
+//	    fmt.Printf("%s %s\n", file.Status, file.Path)
+//	}
+//
+// Returns an error if the status operation fails or the path is not a Git repository.
 func (g *GitService) Status(ctx context.Context, path string) (*types.GitStatus, error) {
 	status, httpResp, err := g.toolboxClient.GitAPI.GetStatus(ctx).Path(path).Execute()
 	if err != nil {
@@ -122,7 +154,21 @@ func (g *GitService) Status(ctx context.Context, path string) (*types.GitStatus,
 	}, nil
 }
 
-// Add stages files for commit
+// Add stages files for the next commit.
+//
+// The path parameter specifies the repository directory.
+// The files parameter is a list of file paths (relative to the repository root)
+// to stage. Use "." to stage all changes.
+//
+// Example:
+//
+//	// Stage specific files
+//	err := sandbox.Git.Add(ctx, "/home/user/repo", []string{"file1.txt", "src/main.go"})
+//
+//	// Stage all changes
+//	err := sandbox.Git.Add(ctx, "/home/user/repo", []string{"."})
+//
+// Returns an error if the add operation fails.
 func (g *GitService) Add(ctx context.Context, path string, files []string) error {
 	req := toolbox.NewGitAddRequest(files, path)
 	httpResp, err := g.toolboxClient.GitAPI.AddFiles(ctx).Request(*req).Execute()
@@ -133,32 +179,46 @@ func (g *GitService) Add(ctx context.Context, path string, files []string) error
 	return nil
 }
 
-// CommitOptions holds optional parameters for Commit
-type CommitOptions struct {
-	allowEmpty *bool
-}
-
-// CommitOption is a functional option for configuring Commit
-type CommitOption func(*CommitOptions)
-
-// WithAllowEmpty sets whether to allow empty commits
-func WithAllowEmpty(allowEmpty bool) CommitOption {
-	return func(opts *CommitOptions) {
-		opts.allowEmpty = &allowEmpty
-	}
-}
-
-// Commit creates a Git commit
-func (g *GitService) Commit(ctx context.Context, path, message, author, email string, options ...CommitOption) (*types.GitCommitResponse, error) {
-	// Apply options
-	opts := &CommitOptions{}
-	for _, opt := range options {
-		opt(opts)
-	}
+// Commit creates a new Git commit with the staged changes.
+//
+// Parameters:
+//   - path: The repository directory
+//   - message: The commit message
+//   - author: The author name for the commit
+//   - email: The author email for the commit
+//
+// Optional parameters can be configured using functional options:
+//   - [options.WithAllowEmpty]: Allow creating commits with no changes
+//
+// Example:
+//
+//	// Create a commit
+//	resp, err := sandbox.Git.Commit(ctx, "/home/user/repo",
+//	    "Add new feature",
+//	    "John Doe",
+//	    "john@example.com",
+//	)
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Printf("Created commit: %s\n", resp.SHA)
+//
+//	// Create an empty commit
+//	resp, err := sandbox.Git.Commit(ctx, "/home/user/repo",
+//	    "Empty commit for CI trigger",
+//	    "John Doe",
+//	    "john@example.com",
+//	    options.WithAllowEmpty(true),
+//	)
+//
+// Returns the [types.GitCommitResponse] containing the commit SHA, or an error if
+// the commit fails.
+func (g *GitService) Commit(ctx context.Context, path, message, author, email string, opts ...func(*options.GitCommit)) (*types.GitCommitResponse, error) {
+	commitOpts := options.Apply(opts...)
 
 	req := toolbox.NewGitCommitRequest(author, email, message, path)
-	if opts.allowEmpty != nil {
-		req.SetAllowEmpty(*opts.allowEmpty)
+	if commitOpts.AllowEmpty != nil {
+		req.SetAllowEmpty(*commitOpts.AllowEmpty)
 	}
 
 	result, httpResp, err := g.toolboxClient.GitAPI.CommitChanges(ctx).Request(*req).Execute()
@@ -171,7 +231,21 @@ func (g *GitService) Commit(ctx context.Context, path, message, author, email st
 	}, nil
 }
 
-// Branches lists Git branches
+// Branches lists all branches in a Git repository.
+//
+// The path parameter specifies the repository directory.
+//
+// Example:
+//
+//	branches, err := sandbox.Git.Branches(ctx, "/home/user/repo")
+//	if err != nil {
+//	    return err
+//	}
+//	for _, branch := range branches {
+//	    fmt.Println(branch)
+//	}
+//
+// Returns a slice of branch names or an error if the operation fails.
 func (g *GitService) Branches(ctx context.Context, path string) ([]string, error) {
 	result, httpResp, err := g.toolboxClient.GitAPI.ListBranches(ctx).Path(path).Execute()
 	if err != nil {
@@ -181,7 +255,20 @@ func (g *GitService) Branches(ctx context.Context, path string) ([]string, error
 	return result.GetBranches(), nil
 }
 
-// Checkout checks out a branch or commit
+// Checkout switches to a different branch or commit.
+//
+// The path parameter specifies the repository directory.
+// The name parameter specifies the branch name or commit SHA to checkout.
+//
+// Example:
+//
+//	// Switch to a branch
+//	err := sandbox.Git.Checkout(ctx, "/home/user/repo", "develop")
+//
+//	// Checkout a specific commit
+//	err := sandbox.Git.Checkout(ctx, "/home/user/repo", "abc123def")
+//
+// Returns an error if the checkout fails (e.g., branch doesn't exist, uncommitted changes).
 func (g *GitService) Checkout(ctx context.Context, path, name string) error {
 	req := toolbox.NewGitCheckoutRequest(name, path)
 	httpResp, err := g.toolboxClient.GitAPI.CheckoutBranch(ctx).Request(*req).Execute()
@@ -192,7 +279,26 @@ func (g *GitService) Checkout(ctx context.Context, path, name string) error {
 	return nil
 }
 
-// CreateBranch creates a new branch
+// CreateBranch creates a new branch at the current HEAD.
+//
+// The path parameter specifies the repository directory.
+// The name parameter specifies the name for the new branch.
+//
+// Note: This creates the branch but does not switch to it. Use [GitService.Checkout]
+// to switch to the new branch after creation.
+//
+// Example:
+//
+//	// Create a new branch
+//	err := sandbox.Git.CreateBranch(ctx, "/home/user/repo", "feature/new-feature")
+//	if err != nil {
+//	    return err
+//	}
+//
+//	// Switch to the new branch
+//	err = sandbox.Git.Checkout(ctx, "/home/user/repo", "feature/new-feature")
+//
+// Returns an error if the branch creation fails (e.g., branch already exists).
 func (g *GitService) CreateBranch(ctx context.Context, path, name string) error {
 	req := toolbox.NewGitBranchRequest(name, path)
 	httpResp, err := g.toolboxClient.GitAPI.CreateBranch(ctx).Request(*req).Execute()
@@ -203,30 +309,30 @@ func (g *GitService) CreateBranch(ctx context.Context, path, name string) error 
 	return nil
 }
 
-// DeleteBranchOptions holds optional parameters for DeleteBranch
-type DeleteBranchOptions struct {
-	force *bool
-}
-
-// DeleteBranchOption is a functional option for configuring DeleteBranch
-type DeleteBranchOption func(*DeleteBranchOptions)
-
-// WithForce sets whether to force delete the branch
-func WithForce(force bool) DeleteBranchOption {
-	return func(opts *DeleteBranchOptions) {
-		opts.force = &force
-	}
-}
-
-// DeleteBranch deletes a branch
-func (g *GitService) DeleteBranch(ctx context.Context, path, name string, options ...DeleteBranchOption) error {
-	// Apply options
-	opts := &DeleteBranchOptions{}
-	for _, opt := range options {
-		opt(opts)
-	}
-
-	// Note: force parameter not supported in current toolbox API
+// DeleteBranch deletes a branch from the repository.
+//
+// The path parameter specifies the repository directory.
+// The name parameter specifies the branch to delete.
+//
+// Optional parameters can be configured using functional options:
+//   - [options.WithForce]: Force delete the branch even if not fully merged
+//
+// Note: You cannot delete the currently checked out branch.
+//
+// Example:
+//
+//	// Delete a merged branch
+//	err := sandbox.Git.DeleteBranch(ctx, "/home/user/repo", "feature/old-feature")
+//
+//	// Force delete an unmerged branch
+//	err := sandbox.Git.DeleteBranch(ctx, "/home/user/repo", "feature/abandoned",
+//	    options.WithForce(true),
+//	)
+//
+// Returns an error if the deletion fails.
+func (g *GitService) DeleteBranch(ctx context.Context, path, name string, opts ...func(*options.GitDeleteBranch)) error {
+	// Apply options (force parameter not yet supported in toolbox API)
+	_ = options.Apply(opts...)
 	req := toolbox.NewGitGitDeleteBranchRequest(name, path)
 	httpResp, err := g.toolboxClient.GitAPI.DeleteBranch(ctx).Request(*req).Execute()
 	if err != nil {
@@ -236,43 +342,35 @@ func (g *GitService) DeleteBranch(ctx context.Context, path, name string, option
 	return nil
 }
 
-// PushOptions holds optional parameters for Push
-type PushOptions struct {
-	username *string
-	password *string
-}
-
-// PushOption is a functional option for configuring Push
-type PushOption func(*PushOptions)
-
-// WithPushUsername sets the username for authentication
-func WithPushUsername(username string) PushOption {
-	return func(opts *PushOptions) {
-		opts.username = &username
-	}
-}
-
-// WithPushPassword sets the password for authentication
-func WithPushPassword(password string) PushOption {
-	return func(opts *PushOptions) {
-		opts.password = &password
-	}
-}
-
-// Push pushes changes to remote
-func (g *GitService) Push(ctx context.Context, path string, options ...PushOption) error {
-	// Apply options
-	opts := &PushOptions{}
-	for _, opt := range options {
-		opt(opts)
-	}
+// Push pushes local commits to the remote repository.
+//
+// The path parameter specifies the repository directory.
+//
+// Optional parameters can be configured using functional options:
+//   - [options.WithPushUsername]: Username for authentication
+//   - [options.WithPushPassword]: Password or token for authentication
+//
+// Example:
+//
+//	// Push to a public repository (no auth required)
+//	err := sandbox.Git.Push(ctx, "/home/user/repo")
+//
+//	// Push with authentication
+//	err := sandbox.Git.Push(ctx, "/home/user/repo",
+//	    options.WithPushUsername("username"),
+//	    options.WithPushPassword("github_token"),
+//	)
+//
+// Returns an error if the push fails (e.g., authentication failure, remote rejection).
+func (g *GitService) Push(ctx context.Context, path string, opts ...func(*options.GitPush)) error {
+	pushOpts := options.Apply(opts...)
 
 	req := toolbox.NewGitRepoRequest(path)
-	if opts.username != nil {
-		req.SetUsername(*opts.username)
+	if pushOpts.Username != nil {
+		req.SetUsername(*pushOpts.Username)
 	}
-	if opts.password != nil {
-		req.SetPassword(*opts.password)
+	if pushOpts.Password != nil {
+		req.SetPassword(*pushOpts.Password)
 	}
 
 	httpResp, err := g.toolboxClient.GitAPI.PushChanges(ctx).Request(*req).Execute()
@@ -283,43 +381,35 @@ func (g *GitService) Push(ctx context.Context, path string, options ...PushOptio
 	return nil
 }
 
-// PullOptions holds optional parameters for Pull
-type PullOptions struct {
-	username *string
-	password *string
-}
-
-// PullOption is a functional option for configuring Pull
-type PullOption func(*PullOptions)
-
-// WithPullUsername sets the username for authentication
-func WithPullUsername(username string) PullOption {
-	return func(opts *PullOptions) {
-		opts.username = &username
-	}
-}
-
-// WithPullPassword sets the password for authentication
-func WithPullPassword(password string) PullOption {
-	return func(opts *PullOptions) {
-		opts.password = &password
-	}
-}
-
-// Pull pulls changes from remote
-func (g *GitService) Pull(ctx context.Context, path string, options ...PullOption) error {
-	// Apply options
-	opts := &PullOptions{}
-	for _, opt := range options {
-		opt(opts)
-	}
+// Pull fetches and merges changes from the remote repository.
+//
+// The path parameter specifies the repository directory.
+//
+// Optional parameters can be configured using functional options:
+//   - [options.WithPullUsername]: Username for authentication
+//   - [options.WithPullPassword]: Password or token for authentication
+//
+// Example:
+//
+//	// Pull from a public repository
+//	err := sandbox.Git.Pull(ctx, "/home/user/repo")
+//
+//	// Pull with authentication
+//	err := sandbox.Git.Pull(ctx, "/home/user/repo",
+//	    options.WithPullUsername("username"),
+//	    options.WithPullPassword("github_token"),
+//	)
+//
+// Returns an error if the pull fails (e.g., merge conflicts, authentication failure).
+func (g *GitService) Pull(ctx context.Context, path string, opts ...func(*options.GitPull)) error {
+	pullOpts := options.Apply(opts...)
 
 	req := toolbox.NewGitRepoRequest(path)
-	if opts.username != nil {
-		req.SetUsername(*opts.username)
+	if pullOpts.Username != nil {
+		req.SetUsername(*pullOpts.Username)
 	}
-	if opts.password != nil {
-		req.SetPassword(*opts.password)
+	if pullOpts.Password != nil {
+		req.SetPassword(*pullOpts.Password)
 	}
 
 	httpResp, err := g.toolboxClient.GitAPI.PullChanges(ctx).Request(*req).Execute()

@@ -1,6 +1,63 @@
 // Copyright 2025 Daytona Platforms Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+// Package daytona provides a Go SDK for interacting with the Daytona platform.
+//
+// The Daytona SDK enables developers to programmatically create, manage, and interact
+// with sandboxes - isolated development environments that can run code, execute commands,
+// and manage files.
+//
+// # Getting Started
+//
+// Create a client using your API key or JWT token:
+//
+//	client, err := daytona.NewClient()
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
+//
+// The client reads configuration from environment variables:
+//   - DAYTONA_API_KEY: API key for authentication
+//   - DAYTONA_JWT_TOKEN: JWT token for authentication (alternative to API key)
+//   - DAYTONA_ORGANIZATION_ID: Organization ID (required when using JWT token)
+//   - DAYTONA_API_URL: API URL (defaults to https://app.daytona.io/api)
+//   - DAYTONA_TARGET: Target environment
+//
+// Or provide configuration explicitly:
+//
+//	client, err := daytona.NewClientWithConfig(&types.DaytonaConfig{
+//	    APIKey: "your-api-key",
+//	    APIUrl: "https://your-instance.daytona.io/api",
+//	})
+//
+// # Creating Sandboxes
+//
+// Create a sandbox from a snapshot:
+//
+//	sandbox, err := client.Create(ctx, types.SnapshotParams{
+//	    Snapshot: "my-snapshot",
+//	})
+//
+// Create a sandbox from a Docker image:
+//
+//	sandbox, err := client.Create(ctx, types.ImageParams{
+//	    Image: "python:3.11",
+//	})
+//
+// # Working with Sandboxes
+//
+// Execute code in a sandbox:
+//
+//	result, err := sandbox.Process.CodeRun(ctx, "print('Hello, World!')", nil)
+//
+// Run shell commands:
+//
+//	result, err := sandbox.Process.ExecuteCommand(ctx, "ls -la", nil)
+//
+// Manage files:
+//
+//	content, err := sandbox.Filesystem.ReadFile(ctx, "/home/user/file.txt")
+//	err = sandbox.Filesystem.WriteFile(ctx, "/home/user/new.txt", []byte("content"), nil)
 package daytona
 
 import (
@@ -17,41 +74,88 @@ import (
 	apiclient "github.com/daytonaio/daytona/libs/api-client-go"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/common"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/errors"
+	"github.com/daytonaio/daytona/libs/sdk-go/pkg/options"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/types"
 	toolbox "github.com/daytonaio/daytona/libs/toolbox-api-go"
 )
 
 const (
-	defaultAPIURL  = "https://app.daytona.io/api"
-	sdkSource      = "go-sdk"
+	// defaultAPIURL is the default Daytona API endpoint used when no custom URL is configured.
+	defaultAPIURL = "https://app.daytona.io/api"
+
+	// sdkSource identifies requests as originating from the Go SDK for telemetry purposes.
+	sdkSource = "go-sdk"
+
+	// defaultTimeout is the default timeout duration for API requests and sandbox operations.
 	defaultTimeout = 60 * time.Second
 )
 
-// Client is the main Daytona SDK client
+// Client is the main entry point for interacting with the Daytona platform.
+//
+// Client provides methods to create, retrieve, list, and manage sandboxes. It handles
+// authentication, API communication, and provides access to services like Volume and Snapshot
+// management.
+//
+// Create a Client using [NewClient] or [NewClientWithConfig]:
+//
+//	client, err := daytona.NewClient()
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
+//
+// The Client is safe for concurrent use by multiple goroutines.
 type Client struct {
-	apiKey          string
-	jwtToken        string
-	organizationID  string
-	apiURL          string
-	target          string
-	httpClient      *http.Client
-	defaultLanguage types.CodeLanguage
-	proxyToolboxURL string
+	apiKey          string             // API key for authentication
+	jwtToken        string             // JWT token for authentication (alternative to apiKey)
+	organizationID  string             // Organization ID (required when using JWT)
+	apiURL          string             // Base URL for the Daytona API
+	target          string             // Target environment for sandbox creation
+	httpClient      *http.Client       // HTTP client for API requests
+	defaultLanguage types.CodeLanguage // Default programming language for code execution
+	proxyToolboxURL string             // Cached toolbox proxy URL
 
-	// API clients
+	// apiClient is the underlying OpenAPI-generated client
 	apiClient *apiclient.APIClient
 
-	// Services
-	Volume   *VolumeService
+	// Volume provides methods for managing persistent volumes.
+	Volume *VolumeService
+
+	// Snapshot provides methods for managing sandbox snapshots.
 	Snapshot *SnapshotService
 }
 
-// NewClient creates a new Daytona client with default configuration
+// NewClient creates a new Daytona client with default configuration.
+//
+// NewClient reads configuration from environment variables:
+//   - DAYTONA_API_KEY or DAYTONA_JWT_TOKEN for authentication (one is required)
+//   - DAYTONA_ORGANIZATION_ID (required when using JWT token)
+//   - DAYTONA_API_URL for custom API endpoint
+//   - DAYTONA_TARGET for target environment
+//
+// For explicit configuration, use [NewClientWithConfig] instead.
 func NewClient() (*Client, error) {
 	return NewClientWithConfig(nil)
 }
 
-// NewClientWithConfig creates a new Daytona client with a custom configuration
+// NewClientWithConfig creates a new Daytona client with a custom configuration.
+//
+// Configuration values provided in config take precedence over environment variables.
+// Any configuration field left empty will fall back to the corresponding environment
+// variable (see [NewClient] for the list of supported variables).
+//
+// Example:
+//
+//	client, err := daytona.NewClientWithConfig(&types.DaytonaConfig{
+//	    APIKey:         "your-api-key",
+//	    APIUrl:         "https://custom.daytona.io/api",
+//	    OrganizationID: "org-123",
+//	})
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
+//
+// Returns an error if neither API key nor JWT token is provided, or if JWT token
+// is provided without an organization ID.
 func NewClientWithConfig(config *types.DaytonaConfig) (*Client, error) {
 	client := &Client{
 		defaultLanguage: types.CodeLanguagePython,
@@ -213,51 +317,50 @@ func (c *Client) createToolboxClient(ctx context.Context, sandboxID string) (*to
 	return toolbox.NewAPIClient(cfg), nil
 }
 
-// CreateOptions holds optional parameters for Create
-type CreateOptions struct {
-	timeout      *time.Duration
-	waitForStart bool
-	logChannel   chan string
-}
-
-// CreateOption is a functional option for configuring Create
-type CreateOption func(*CreateOptions)
-
-// WithTimeout sets the timeout for sandbox creation
-func WithTimeout(timeout time.Duration) CreateOption {
-	return func(opts *CreateOptions) {
-		opts.timeout = &timeout
+// Create creates a new sandbox with the specified parameters.
+//
+// The params argument accepts either [types.SnapshotParams] to create from a snapshot,
+// or [types.ImageParams] to create from a Docker image:
+//
+//	// Create from a snapshot
+//	sandbox, err := client.Create(ctx, types.SnapshotParams{
+//	    Snapshot: "my-snapshot",
+//	    SandboxBaseParams: types.SandboxBaseParams{
+//	        Name: "my-sandbox",
+//	    },
+//	})
+//
+//	// Create from a Docker image
+//	sandbox, err := client.Create(ctx, types.ImageParams{
+//	    Image: "python:3.11",
+//	    Resources: &types.Resources{
+//	        CPU:    2,
+//	        Memory: 4096,
+//	    },
+//	})
+//
+// By default, Create waits for the sandbox to reach the started state before returning.
+// Use [options.WithWaitForStart](false) to return immediately after creation.
+//
+// Optional parameters can be configured using functional options:
+//   - [options.WithTimeout]: Set maximum wait time for creation
+//   - [options.WithWaitForStart]: Control whether to wait for started state
+//   - [options.WithLogChannel]: Receive build logs during image builds
+//
+// Returns the created [Sandbox] or an error if creation fails.
+func (c *Client) Create(ctx context.Context, params any, opts ...func(*options.CreateSandbox)) (*Sandbox, error) {
+	// Apply options with defaults
+	createOpts := &options.CreateSandbox{
+		WaitForStart: true, // default to true
 	}
-}
-
-func WithWaitForStart(waitForStart bool) CreateOption {
-	return func(opts *CreateOptions) {
-		opts.waitForStart = waitForStart
-	}
-}
-
-func WithLogChannel(logChannel chan string) CreateOption {
-	return func(opts *CreateOptions) {
-		opts.logChannel = logChannel
-	}
-}
-
-// Create creates a new sandbox and returns a channel for streaming build logs.
-// The log channel will be non-nil only when creating from an image that requires building.
-// The channel will be closed when streaming completes or if there are no logs to stream.
-func (c *Client) Create(ctx context.Context, params any, options ...CreateOption) (*Sandbox, error) {
-	// Apply options
-	opts := &CreateOptions{}
-	opts.waitForStart = true // default to true
-
-	for _, opt := range options {
-		opt(opts)
+	for _, opt := range opts {
+		opt(createOpts)
 	}
 
 	// Extract values from options
 	timeoutVal := defaultTimeout
-	if opts.timeout != nil {
-		timeoutVal = *opts.timeout
+	if createOpts.Timeout != nil {
+		timeoutVal = *createOpts.Timeout
 	}
 
 	var cancel context.CancelFunc
@@ -362,7 +465,7 @@ func (c *Client) Create(ctx context.Context, params any, options ...CreateOption
 				DockerfileContent: fmt.Sprintf("FROM %s", imageStr),
 			}
 			createReq.SetBuildInfo(buildInfo)
-		} else if img, ok := image.(*Image); ok {
+		} else if img, ok := image.(*DockerImage); ok {
 			// Process Image builder
 			contextHashes, err := c.processImageContext(ctx, img)
 			if err != nil {
@@ -424,10 +527,10 @@ func (c *Client) Create(ctx context.Context, params any, options ...CreateOption
 
 	// Handle snapshot build logs
 	if sandbox.State == apiclient.SANDBOXSTATE_PENDING_BUILD {
-		if opts.logChannel != nil {
+		if createOpts.LogChannel != nil {
 			// Start log streaming in background
 			go func() {
-				defer close(opts.logChannel)
+				defer close(createOpts.LogChannel)
 
 				// Wait for sandbox to transition from PENDING_BUILD state
 				ticker := time.NewTicker(1 * time.Second)
@@ -446,10 +549,10 @@ func (c *Client) Create(ctx context.Context, params any, options ...CreateOption
 				}
 
 				// Stream build logs after state transition
-				if err := c.streamBuildLogsToChannel(ctx, sandbox.ID, opts.logChannel); err != nil {
+				if err := c.streamBuildLogsToChannel(ctx, sandbox.ID, createOpts.LogChannel); err != nil {
 					// Optionally send error as final message
 					select {
-					case opts.logChannel <- fmt.Sprintf("Error streaming logs: %v", err):
+					case createOpts.LogChannel <- fmt.Sprintf("Error streaming logs: %v", err):
 					case <-ctx.Done():
 					}
 				}
@@ -458,7 +561,7 @@ func (c *Client) Create(ctx context.Context, params any, options ...CreateOption
 	}
 
 	// Wait for sandbox to start
-	if opts.waitForStart && sandbox.State != apiclient.SANDBOXSTATE_STARTED {
+	if createOpts.WaitForStart && sandbox.State != apiclient.SANDBOXSTATE_STARTED {
 		if err := sandbox.WaitForStart(ctx, timeoutVal); err != nil {
 			return nil, err
 		}
@@ -467,7 +570,22 @@ func (c *Client) Create(ctx context.Context, params any, options ...CreateOption
 	return sandbox, nil
 }
 
-// Get retrieves a sandbox by ID or name
+// Get retrieves an existing sandbox by its ID or name.
+//
+// The sandboxIDOrName parameter accepts either the sandbox's unique ID or its
+// human-readable name. If a sandbox with the given identifier is not found,
+// a [errors.DaytonaNotFoundError] is returned.
+//
+// Example:
+//
+//	sandbox, err := client.Get(ctx, "my-sandbox")
+//	if err != nil {
+//	    var notFound *errors.DaytonaNotFoundError
+//	    if errors.As(err, &notFound) {
+//	        log.Println("Sandbox not found")
+//	    }
+//	    return err
+//	}
 func (c *Client) Get(ctx context.Context, sandboxIDOrName string) (*Sandbox, error) {
 	if sandboxIDOrName == "" {
 		return nil, errors.NewDaytonaError("sandbox ID or name is required", 0, nil)
@@ -508,7 +626,26 @@ func (c *Client) Get(ctx context.Context, sandboxIDOrName string) (*Sandbox, err
 	return sandbox, nil
 }
 
-// FindOne finds a sandbox by ID/name or labels
+// FindOne finds a single sandbox by ID/name or by matching labels.
+//
+// If sandboxIDOrName is provided and non-empty, FindOne delegates to [Client.Get].
+// Otherwise, it searches for sandboxes matching the provided labels and returns
+// the first match.
+//
+// This method is useful when you need to find a sandbox but may have either its
+// identifier or its labels:
+//
+//	// Find by name
+//	name := "my-sandbox"
+//	sandbox, err := client.FindOne(ctx, &name, nil)
+//
+//	// Find by labels
+//	sandbox, err := client.FindOne(ctx, nil, map[string]string{
+//	    "environment": "production",
+//	    "team":        "backend",
+//	})
+//
+// Returns [errors.DaytonaNotFoundError] if no matching sandbox is found.
 func (c *Client) FindOne(ctx context.Context, sandboxIDOrName *string, labels map[string]string) (*Sandbox, error) {
 	if sandboxIDOrName != nil && *sandboxIDOrName != "" {
 		return c.Get(ctx, *sandboxIDOrName)
@@ -529,7 +666,31 @@ func (c *Client) FindOne(ctx context.Context, sandboxIDOrName *string, labels ma
 	return result.Items[0], nil
 }
 
-// List lists sandboxes with optional filtering and pagination
+// List retrieves sandboxes with optional label filtering and pagination.
+//
+// Parameters:
+//   - labels: Optional map of labels to filter sandboxes. Pass nil for no filtering.
+//   - page: Optional page number (1-indexed). Pass nil for the first page.
+//   - limit: Optional number of results per page. Pass nil for the default limit.
+//
+// Example:
+//
+//	// List all sandboxes
+//	result, err := client.List(ctx, nil, nil, nil)
+//
+//	// List sandboxes with pagination
+//	page, limit := 1, 10
+//	result, err := client.List(ctx, nil, &page, &limit)
+//
+//	// Filter by labels
+//	result, err := client.List(ctx, map[string]string{"env": "dev"}, nil, nil)
+//
+//	// Iterate through results
+//	for _, sandbox := range result.Items {
+//	    fmt.Printf("Sandbox: %s (state: %s)\n", sandbox.Name, sandbox.State)
+//	}
+//
+// Returns a [PaginatedSandboxes] containing the matching sandboxes and pagination metadata.
 func (c *Client) List(ctx context.Context, labels map[string]string, page *int, limit *int) (*PaginatedSandboxes, error) {
 	if page != nil && *page < 1 {
 		return nil, errors.NewDaytonaError("page must be a positive integer", 0, nil)
@@ -707,7 +868,7 @@ func (c *Client) getPushAccessCredentials(ctx context.Context) (*PushAccessCrede
 }
 
 // processImageContext processes image contexts and uploads them to object storage
-func (c *Client) processImageContext(ctx context.Context, image *Image) ([]string, error) {
+func (c *Client) processImageContext(ctx context.Context, image *DockerImage) ([]string, error) {
 	contexts := image.Contexts()
 	if len(contexts) == 0 {
 		return []string{}, nil

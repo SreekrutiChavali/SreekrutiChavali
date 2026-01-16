@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/daytona"
+	"github.com/daytonaio/daytona/libs/sdk-go/pkg/options"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/types"
 	"github.com/google/uuid"
 )
@@ -36,7 +37,7 @@ func simpleLogStreaming(ctx context.Context, client *daytona.Client) {
 	log.Println("Creating sandbox with simple log streaming...")
 
 	image := daytona.Base("python:3.12-slim").
-		PipInstall([]string{"requests"}, daytona.WithFindLinks("https://pypi.org/simple")).
+		PipInstall([]string{"requests"}, options.WithFindLinks("https://pypi.org/simple")).
 		Workdir("/app")
 
 	name := fmt.Sprintf("simple-logs-sandbox-%s", uuid.New().String())
@@ -59,7 +60,7 @@ func simpleLogStreaming(ctx context.Context, client *daytona.Client) {
 		}
 	}()
 
-	sandbox, err := client.Create(ctx, params, daytona.WithTimeout(120*time.Second), daytona.WithLogChannel(logChan))
+	sandbox, err := client.Create(ctx, params, options.WithTimeout(120*time.Second), options.WithLogChannel(logChan))
 	if err != nil {
 		log.Fatalf("Failed to create sandbox: %v", err)
 	}

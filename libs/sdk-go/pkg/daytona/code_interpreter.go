@@ -8,78 +8,114 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/errors"
+	"github.com/daytonaio/daytona/libs/sdk-go/pkg/options"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/types"
 	"github.com/daytonaio/daytona/libs/toolbox-api-go"
 	"github.com/gorilla/websocket"
 )
 
-// CodeInterpreterService provides code interpreter operations for a sandbox
+// CodeInterpreterService provides Python code execution capabilities for a sandbox.
+//
+// CodeInterpreterService enables running Python code in isolated execution contexts
+// with support for streaming output, persistent state, and environment variables.
+// It uses WebSockets for real-time output streaming. Access through [Sandbox.CodeInterpreter].
+//
+// Example:
+//
+//	// Simple code execution
+//	channels, err := sandbox.CodeInterpreter.RunCode(ctx, "print('Hello, World!')")
+//	if err != nil {
+//	    return err
+//	}
+//
+//	// Wait for completion and get result
+//	result := <-channels.Done
+//	fmt.Println(result.Stdout)
+//
+//	// With persistent context
+//	ctxInfo, _ := sandbox.CodeInterpreter.CreateContext(ctx, nil)
+//	contextID := ctxInfo["id"].(string)
+//	channels, _ = sandbox.CodeInterpreter.RunCode(ctx, "x = 42",
+//	    options.WithCustomContext(contextID),
+//	)
+//	<-channels.Done
+//	channels, _ = sandbox.CodeInterpreter.RunCode(ctx, "print(x)",
+//	    options.WithCustomContext(contextID),
+//	)
 type CodeInterpreterService struct {
 	toolboxClient *toolbox.APIClient
 }
 
-// NewCodeInterpreterService creates a new CodeInterpreterService
+// NewCodeInterpreterService creates a new CodeInterpreterService.
+//
+// This is typically called internally by the SDK when creating a [Sandbox].
+// Users should access CodeInterpreterService through [Sandbox.CodeInterpreter]
+// rather than creating it directly.
 func NewCodeInterpreterService(toolboxClient *toolbox.APIClient) *CodeInterpreterService {
 	return &CodeInterpreterService{
 		toolboxClient: toolboxClient,
 	}
 }
 
-// OutputChannels provides channels for streaming execution output
+// OutputChannels provides channels for streaming execution output.
+//
+// All channels are closed when execution completes or encounters an error.
+// The Done channel always receives exactly one message with the final result.
 type OutputChannels struct {
-	Stdout <-chan *types.OutputMessage
-	Stderr <-chan *types.OutputMessage
-	Errors <-chan *types.ExecutionError
-	Done   <-chan *types.ExecutionResult
+	Stdout <-chan *types.OutputMessage   // Receives stdout messages as they occur
+	Stderr <-chan *types.OutputMessage   // Receives stderr messages as they occur
+	Errors <-chan *types.ExecutionError  // Receives execution errors
+	Done   <-chan *types.ExecutionResult // Receives final result when execution completes
 }
 
-// RunCodeOptions holds optional parameters for RunCode
-type RunCodeOptions struct {
-	contextID string
-	env       map[string]string
-	timeout   *time.Duration
-}
-
-// RunCodeOption is a functional option for configuring RunCode
-type RunCodeOption func(*RunCodeOptions)
-
-// WithCustomContext sets the interpreter context ID to use
-func WithCustomContext(contextID string) RunCodeOption {
-	return func(opts *RunCodeOptions) {
-		opts.contextID = contextID
-	}
-}
-
-// WithEnv sets environment variables for code execution
-func WithEnv(env map[string]string) RunCodeOption {
-	return func(opts *RunCodeOptions) {
-		opts.env = env
-	}
-}
-
-// WithInterpreterTimeout sets execution timeout
-func WithInterpreterTimeout(timeout time.Duration) RunCodeOption {
-	return func(opts *RunCodeOptions) {
-		opts.timeout = &timeout
-	}
-}
-
-// RunCode executes Python code in an isolated context via WebSocket
-// Returns channels for streaming output and a Done channel that receives the final result
-func (c *CodeInterpreterService) RunCode(ctx context.Context, code string, options ...RunCodeOption) (*OutputChannels, error) {
-	// Apply options
-	opts := &RunCodeOptions{}
-	for _, opt := range options {
-		opt(opts)
-	}
+// RunCode executes Python code and returns channels for streaming output.
+//
+// This method establishes a WebSocket connection to execute code asynchronously,
+// streaming stdout and stderr as they become available.
+//
+// Optional parameters can be configured using functional options:
+//   - [options.WithCustomContext]: Use a persistent context for state
+//   - [options.WithEnv]: Set environment variables
+//   - [options.WithInterpreterTimeout]: Set execution timeout
+//
+// Example:
+//
+//	// Basic execution
+//	channels, err := sandbox.CodeInterpreter.RunCode(ctx, `
+//	    for i in range(5):
+//	        print(f"Count: {i}")
+//	`)
+//	if err != nil {
+//	    return err
+//	}
+//
+//	// Stream output
+//	for msg := range channels.Stdout {
+//	    fmt.Print(msg.Text)
+//	}
+//
+//	// Get final result
+//	result := <-channels.Done
+//	if result.Error != nil {
+//	    fmt.Printf("Error: %s\n", result.Error.Value)
+//	}
+//
+//	// With options
+//	channels, err := sandbox.CodeInterpreter.RunCode(ctx, "import os; print(os.environ['API_KEY'])",
+//	    options.WithEnv(map[string]string{"API_KEY": "secret"}),
+//	    options.WithInterpreterTimeout(30*time.Second),
+//	)
+//
+// Returns [OutputChannels] for receiving streamed output, or an error if connection fails.
+func (c *CodeInterpreterService) RunCode(ctx context.Context, code string, opts ...func(*options.RunCode)) (*OutputChannels, error) {
+	runOpts := options.Apply(opts...)
 
 	// Extract values from options
-	contextID := opts.contextID
-	env := opts.env
-	timeout := opts.timeout
+	contextID := runOpts.ContextID
+	env := runOpts.Env
+	timeout := runOpts.Timeout
 
 	// Create channels for output streaming
 	stdoutChan := make(chan *types.OutputMessage, 10)
@@ -244,7 +280,31 @@ func (c *CodeInterpreterService) buildHeaders(toolboxClient *toolbox.APIClient) 
 	return headers
 }
 
-// CreateContext creates an isolated execution context
+// CreateContext creates an isolated execution context for persistent state.
+//
+// Contexts allow you to maintain state (variables, imports, etc.) across
+// multiple code executions. Without a context, each RunCode call starts fresh.
+//
+// Parameters:
+//   - cwd: Optional working directory for the context
+//
+// Example:
+//
+//	// Create a context
+//	ctxInfo, err := sandbox.CodeInterpreter.CreateContext(ctx, nil)
+//	if err != nil {
+//	    return err
+//	}
+//	contextID := ctxInfo["id"].(string)
+//
+//	// Use the context to maintain state
+//	sandbox.CodeInterpreter.RunCode(ctx, "x = 42", options.WithCustomContext(contextID))
+//	sandbox.CodeInterpreter.RunCode(ctx, "print(x)", options.WithCustomContext(contextID)) // prints 42
+//
+//	// Clean up when done
+//	sandbox.CodeInterpreter.DeleteContext(ctx, contextID)
+//
+// Returns context information including "id", "cwd", "language", "active", and "createdAt".
 func (c *CodeInterpreterService) CreateContext(ctx context.Context, cwd *string) (map[string]any, error) {
 	req := toolbox.NewCreateContextRequest()
 	if cwd != nil {
@@ -266,7 +326,19 @@ func (c *CodeInterpreterService) CreateContext(ctx context.Context, cwd *string)
 	}, nil
 }
 
-// ListContexts lists all non-default contexts
+// ListContexts returns all active execution contexts.
+//
+// Example:
+//
+//	contexts, err := sandbox.CodeInterpreter.ListContexts(ctx)
+//	if err != nil {
+//	    return err
+//	}
+//	for _, ctx := range contexts {
+//	    fmt.Printf("Context %s (language: %s)\n", ctx["id"], ctx["language"])
+//	}
+//
+// Returns a slice of context information maps.
 func (c *CodeInterpreterService) ListContexts(ctx context.Context) ([]map[string]any, error) {
 	resp, httpResp, err := c.toolboxClient.InterpreterAPI.ListInterpreterContexts(ctx).Execute()
 	if err != nil {
@@ -289,7 +361,16 @@ func (c *CodeInterpreterService) ListContexts(ctx context.Context) ([]map[string
 	return result, nil
 }
 
-// DeleteContext deletes an execution context
+// DeleteContext removes an execution context and releases its resources.
+//
+// Parameters:
+//   - contextID: The context identifier to delete
+//
+// Example:
+//
+//	err := sandbox.CodeInterpreter.DeleteContext(ctx, contextID)
+//
+// Returns an error if the context doesn't exist or deletion fails.
 func (c *CodeInterpreterService) DeleteContext(ctx context.Context, contextID string) error {
 	_, httpResp, err := c.toolboxClient.InterpreterAPI.DeleteInterpreterContext(ctx, contextID).Execute()
 	if err != nil {

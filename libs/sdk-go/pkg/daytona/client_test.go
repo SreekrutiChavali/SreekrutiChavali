@@ -13,6 +13,7 @@ import (
 	"time"
 
 	apiclient "github.com/daytonaio/daytona/libs/api-client-go"
+	"github.com/daytonaio/daytona/libs/sdk-go/pkg/options"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -492,34 +493,34 @@ func TestList(t *testing.T) {
 // TestCreateOptions tests the Create options
 func TestCreateOptions(t *testing.T) {
 	t.Run("WithTimeout sets timeout", func(t *testing.T) {
-		opts := &CreateOptions{}
+		opts := &options.CreateSandbox{}
 		timeout := 30 * time.Second
 
-		opt := WithTimeout(timeout)
+		opt := options.WithTimeout(timeout)
 		opt(opts)
 
-		require.NotNil(t, opts.timeout)
-		assert.Equal(t, timeout, *opts.timeout)
+		require.NotNil(t, opts.Timeout)
+		assert.Equal(t, timeout, *opts.Timeout)
 	})
 
 	t.Run("WithWaitForStart sets waitForStart", func(t *testing.T) {
-		opts := &CreateOptions{}
+		opts := &options.CreateSandbox{}
 
-		opt := WithWaitForStart(false)
+		opt := options.WithWaitForStart(false)
 		opt(opts)
 
-		assert.False(t, opts.waitForStart)
+		assert.False(t, opts.WaitForStart)
 	})
 
 	t.Run("WithLogChannel sets logChannel", func(t *testing.T) {
-		opts := &CreateOptions{}
+		opts := &options.CreateSandbox{}
 		logChan := make(chan string)
 
-		opt := WithLogChannel(logChan)
+		opt := options.WithLogChannel(logChan)
 		opt(opts)
 
-		assert.NotNil(t, opts.logChannel)
-		assert.Equal(t, logChan, opts.logChannel)
+		assert.NotNil(t, opts.LogChannel)
+		assert.Equal(t, logChan, opts.LogChannel)
 	})
 }
 

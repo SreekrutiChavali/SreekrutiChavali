@@ -16,9 +16,38 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// PtyHandle manages a WebSocket connection to a PTY session.
-// It provides methods for sending input, receiving output via channels, resizing the terminal,
-// and managing the connection lifecycle.
+// PtyHandle manages a WebSocket connection to a PTY (pseudo-terminal) session.
+//
+// PtyHandle provides methods for sending input, receiving output via channels,
+// resizing the terminal, and managing the connection lifecycle. It implements
+// [io.Reader] and [io.Writer] interfaces for integration with standard Go I/O.
+//
+// Create a PtyHandle using [ProcessService.CreatePty].
+//
+// Example:
+//
+//	// Create a PTY session
+//	handle, err := sandbox.Process.CreatePty(ctx, "my-pty", nil)
+//	if err != nil {
+//	    return err
+//	}
+//	defer handle.Disconnect()
+//
+//	// Wait for connection to be established
+//	if err := handle.WaitForConnection(ctx); err != nil {
+//	    return err
+//	}
+//
+//	// Send input
+//	handle.SendInput([]byte("ls -la\n"))
+//
+//	// Read output from channel
+//	for data := range handle.DataChan() {
+//	    fmt.Print(string(data))
+//	}
+//
+//	// Or use as io.Reader
+//	io.Copy(os.Stdout, handle)
 type PtyHandle struct {
 	ws                    *websocket.Conn
 	sessionID             string
@@ -69,31 +98,40 @@ func newPtyHandle(
 	return h
 }
 
-// DataChan returns the channel for reading PTY output
+// DataChan returns a channel for receiving PTY output.
+//
+// The channel receives raw bytes from the terminal. It is closed when the
+// PTY session ends or the connection is closed.
+//
+// Example:
+//
+//	for data := range handle.DataChan() {
+//	    fmt.Print(string(data))
+//	}
 func (h *PtyHandle) DataChan() <-chan []byte {
 	return h.dataChan
 }
 
-// SessionID returns the PTY session ID
+// SessionID returns the unique identifier for this PTY session.
 func (h *PtyHandle) SessionID() string {
 	return h.sessionID
 }
 
-// ExitCode returns the exit code of the PTY process (if terminated)
+// ExitCode returns the exit code of the PTY process, or nil if still running.
 func (h *PtyHandle) ExitCode() *int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.exitCode
 }
 
-// Error returns the error message if the PTY failed
+// Error returns the error message if the PTY session failed, or nil otherwise.
 func (h *PtyHandle) Error() *string {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return h.err
 }
 
-// IsConnected checks if connected to the PTY session
+// IsConnected returns true if the WebSocket connection is active.
 func (h *PtyHandle) IsConnected() bool {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -101,8 +139,19 @@ func (h *PtyHandle) IsConnected() bool {
 }
 
 // WaitForConnection waits for the WebSocket connection to be established.
-// This method ensures the PTY session is ready to receive input and send output.
-// It waits for the server to confirm the connection is established.
+//
+// This method blocks until the PTY session is ready to receive input and send
+// output, or until a timeout (10 seconds) expires. Always call this after
+// creating a PTY to ensure the connection is ready.
+//
+// Example:
+//
+//	handle, _ := sandbox.Process.CreatePty(ctx, "my-pty", nil)
+//	if err := handle.WaitForConnection(ctx); err != nil {
+//	    return fmt.Errorf("PTY connection failed: %w", err)
+//	}
+//
+// Returns an error if the connection times out or fails.
 func (h *PtyHandle) WaitForConnection(ctx context.Context) error {
 	h.mu.RLock()
 	if h.connectionEstablished {
@@ -139,8 +188,19 @@ func (h *PtyHandle) WaitForConnection(ctx context.Context) error {
 }
 
 // SendInput sends input data to the PTY session.
-// Sends keyboard input or commands to the terminal session. The data will be
-// processed as if it was typed in the terminal.
+//
+// The data is sent as raw bytes and will be processed as if typed in the terminal.
+// Use this to send commands, keystrokes, or any terminal input.
+//
+// Example:
+//
+//	// Send a command
+//	handle.SendInput([]byte("ls -la\n"))
+//
+//	// Send Ctrl+C
+//	handle.SendInput([]byte{0x03})
+//
+// Returns an error if the PTY is not connected or sending fails.
 func (h *PtyHandle) SendInput(data []byte) error {
 	h.mu.RLock()
 	if !h.connected || h.ws == nil {
@@ -157,15 +217,34 @@ func (h *PtyHandle) SendInput(data []byte) error {
 	return nil
 }
 
-// Resize resizes the PTY terminal dimensions.
-// Changes the terminal size which will notify terminal applications
-// about the new dimensions via SIGWINCH signal.
+// Resize changes the PTY terminal dimensions.
+//
+// This notifies terminal applications about the new dimensions via SIGWINCH signal.
+// Call this when the terminal display size changes.
+//
+// Parameters:
+//   - cols: Number of columns (width in characters)
+//   - rows: Number of rows (height in characters)
+//
+// Example:
+//
+//	info, err := handle.Resize(ctx, 120, 40)
+//
+// Returns updated [types.PtySessionInfo] or an error.
 func (h *PtyHandle) Resize(ctx context.Context, cols, rows int) (*types.PtySessionInfo, error) {
 	return h.handleResize(ctx, cols, rows)
 }
 
 // Disconnect closes the WebSocket connection and releases resources.
-// Should be called when done with the PTY session.
+//
+// Call this when done with the PTY session. This does not terminate the
+// underlying process - use [PtyHandle.Kill] for that.
+//
+// Example:
+//
+//	defer handle.Disconnect()
+//
+// Returns an error if the WebSocket close fails.
 func (h *PtyHandle) Disconnect() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -180,8 +259,20 @@ func (h *PtyHandle) Disconnect() error {
 	return wsErr
 }
 
-// Wait waits for the PTY process to exit and returns the result.
-// This method blocks until the PTY process terminates.
+// Wait blocks until the PTY process exits and returns the result.
+//
+// Example:
+//
+//	result, err := handle.Wait(ctx)
+//	if err != nil {
+//	    return err
+//	}
+//	if result.ExitCode != nil {
+//	    fmt.Printf("Process exited with code: %d\n", *result.ExitCode)
+//	}
+//
+// Returns [types.PtyResult] with exit code and any error, or an error if
+// the context is cancelled.
 func (h *PtyHandle) Wait(ctx context.Context) (*types.PtyResult, error) {
 	// Check if already exited
 	h.mu.RLock()
@@ -233,14 +324,34 @@ func (h *PtyHandle) Wait(ctx context.Context) (*types.PtyResult, error) {
 }
 
 // Kill terminates the PTY session and its associated process.
-// This operation is irreversible and will cause the PTY to exit immediately.
+//
+// This operation is irreversible. The process receives a SIGKILL signal
+// and terminates immediately.
+//
+// Example:
+//
+//	err := handle.Kill(ctx)
+//
+// Returns an error if the kill operation fails.
 func (h *PtyHandle) Kill(ctx context.Context) error {
 	return h.handleKill(ctx)
 }
 
-// Read implements io.Reader interface for reading PTY output.
-// This method blocks until data is available or the channel is closed.
-// It can be used with io.Copy, bufio.Scanner, or any other standard Go I/O utilities.
+// Read implements [io.Reader] for reading PTY output.
+//
+// This method blocks until data is available or the PTY closes (returns [io.EOF]).
+// Use with [io.Copy], [bufio.Scanner], or any standard Go I/O utilities.
+//
+// Example:
+//
+//	// Copy all output to stdout
+//	io.Copy(os.Stdout, handle)
+//
+//	// Use with bufio.Scanner
+//	scanner := bufio.NewScanner(handle)
+//	for scanner.Scan() {
+//	    fmt.Println(scanner.Text())
+//	}
 func (h *PtyHandle) Read(p []byte) (n int, err error) {
 	data, ok := <-h.dataChan
 	if !ok {
@@ -250,7 +361,15 @@ func (h *PtyHandle) Read(p []byte) (n int, err error) {
 	return n, nil
 }
 
-// Write implements io.Writer interface for sending input to PTY
+// Write implements [io.Writer] for sending input to the PTY.
+//
+// Example:
+//
+//	// Write directly
+//	handle.Write([]byte("echo hello\n"))
+//
+//	// Use with io.Copy
+//	io.Copy(handle, strings.NewReader("echo hello\n"))
 func (h *PtyHandle) Write(p []byte) (n int, err error) {
 	if err := h.SendInput(p); err != nil {
 		return 0, err

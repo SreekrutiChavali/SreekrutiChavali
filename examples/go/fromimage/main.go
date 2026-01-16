@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/daytona"
+	"github.com/daytonaio/daytona/libs/sdk-go/pkg/options"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/types"
 )
 
@@ -46,7 +47,7 @@ func main() {
 		}
 	}()
 
-	sandbox1, err := client.Create(ctx, params1, daytona.WithTimeout(120*time.Second), daytona.WithLogChannel(logChan))
+	sandbox1, err := client.Create(ctx, params1, options.WithTimeout(120*time.Second), options.WithLogChannel(logChan))
 	if err != nil {
 		log.Fatalf("Failed to create sandbox from image string: %v", err)
 	}
@@ -66,7 +67,7 @@ func main() {
 	// Example 2: Create a custom image with Python packages
 	log.Println("=== Example 2: Creating custom image with Python packages ===")
 	image2 := daytona.Base("python:3.12-slim-bookworm").
-		PipInstall([]string{"numpy", "pandas", "matplotlib"}, daytona.WithFindLinks("https://pypi.org/simple")).
+		PipInstall([]string{"numpy", "pandas", "matplotlib"}, options.WithFindLinks("https://pypi.org/simple")).
 		Env("APP_ENV", "development").
 		Workdir("/app")
 
@@ -87,7 +88,7 @@ func main() {
 			log.Printf("[BUILD] %s\n", logLine)
 		}
 	}()
-	sandbox2, err := client.Create(ctx, params2, daytona.WithTimeout(120*time.Second), daytona.WithLogChannel(logChan2))
+	sandbox2, err := client.Create(ctx, params2, options.WithTimeout(120*time.Second), options.WithLogChannel(logChan2))
 	if err != nil {
 		log.Fatalf("Failed to create sandbox with custom image: %v", err)
 	}
@@ -178,7 +179,7 @@ if __name__ == '__main__':
 				log.Printf("[BUILD] %s\n", logLine)
 			}
 		}()
-		sandbox3, err := client.Create(ctx, params3, daytona.WithTimeout(120*time.Second), daytona.WithLogChannel(logChan3))
+		sandbox3, err := client.Create(ctx, params3, options.WithTimeout(120*time.Second), options.WithLogChannel(logChan3))
 		if err != nil {
 			log.Fatalf("Failed to create sandbox with local files: %v", err)
 		}
@@ -221,7 +222,7 @@ if __name__ == '__main__':
 	log.Println("\n=== Example 4: Using DebianSlim helper ===")
 	pythonVersion := "3.11"
 	image4 := daytona.DebianSlim(&pythonVersion).
-		PipInstall([]string{"requests", "flask"}, daytona.WithFindLinks("https://pypi.org/simple")).
+		PipInstall([]string{"requests", "flask"}, options.WithFindLinks("https://pypi.org/simple")).
 		Expose([]int{5000}).
 		Env("FLASK_APP", "app.py").
 		Workdir("/app")
@@ -239,7 +240,7 @@ if __name__ == '__main__':
 			log.Printf("[BUILD] %s\n", logLine)
 		}
 	}()
-	sandbox4, err := client.Create(ctx, params4, daytona.WithTimeout(120*time.Second), daytona.WithLogChannel(logChan4))
+	sandbox4, err := client.Create(ctx, params4, options.WithTimeout(120*time.Second), options.WithLogChannel(logChan4))
 	if err != nil {
 		log.Fatalf("Failed to create DebianSlim sandbox: %v", err)
 	}

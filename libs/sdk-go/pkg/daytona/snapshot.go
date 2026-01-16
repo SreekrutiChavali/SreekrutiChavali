@@ -18,19 +18,71 @@ import (
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/types"
 )
 
-// SnapshotService provides snapshot management operations
+// SnapshotService provides snapshot (image template) management operations.
+//
+// SnapshotService enables creating, managing, and deleting snapshots that serve as
+// templates for sandboxes. Snapshots can be built from Docker images or custom
+// [DockerImage] definitions with build contexts. Access through [Client.Snapshots].
+//
+// Example:
+//
+//	// Create a snapshot from an existing image
+//	snapshot, logChan, err := client.Snapshots.Create(ctx, &types.CreateSnapshotParams{
+//	    Name:  "my-python-env",
+//	    Image: "python:3.11-slim",
+//	})
+//	if err != nil {
+//	    return err
+//	}
+//
+//	// Stream build logs
+//	for log := range logChan {
+//	    fmt.Println(log)
+//	}
+//
+//	// Create a snapshot from a custom Image definition
+//	image := daytona.Base("python:3.11-slim").
+//	    PipInstall([]string{"numpy", "pandas"}).
+//	    Workdir("/app")
+//	snapshot, logChan, err := client.Snapshots.Create(ctx, &types.CreateSnapshotParams{
+//	    Name:  "custom-python-env",
+//	    Image: image,
+//	})
 type SnapshotService struct {
 	client *Client
 }
 
-// NewSnapshotService creates a new SnapshotService
+// NewSnapshotService creates a new SnapshotService.
+//
+// This is typically called internally by the SDK when creating a [Client].
+// Users should access SnapshotService through [Client.Snapshots] rather than
+// creating it directly.
 func NewSnapshotService(client *Client) *SnapshotService {
 	return &SnapshotService{
 		client: client,
 	}
 }
 
-// List lists snapshots with optional pagination
+// List returns snapshots with optional pagination.
+//
+// Parameters:
+//   - page: Page number (1-indexed), nil for first page
+//   - limit: Maximum snapshots per page, nil for default
+//
+// Example:
+//
+//	// List first page with default limit
+//	result, err := client.Snapshots.List(ctx, nil, nil)
+//	if err != nil {
+//	    return err
+//	}
+//
+//	// List with pagination
+//	page, limit := 2, 10
+//	result, err := client.Snapshots.List(ctx, &page, &limit)
+//	fmt.Printf("Page %d of %d, total: %d\n", result.Page, result.TotalPages, result.Total)
+//
+// Returns [types.PaginatedSnapshots] containing the snapshots and pagination info.
 func (s *SnapshotService) List(ctx context.Context, page *int, limit *int) (*types.PaginatedSnapshots, error) {
 	req := s.client.apiClient.SnapshotsAPI.GetAllSnapshots(s.client.getAuthContext(ctx))
 
@@ -60,7 +112,20 @@ func (s *SnapshotService) List(ctx context.Context, page *int, limit *int) (*typ
 	}, nil
 }
 
-// Get gets a snapshot by name or ID
+// Get retrieves a snapshot by name or ID.
+//
+// Parameters:
+//   - nameOrID: The snapshot name or unique ID
+//
+// Example:
+//
+//	snapshot, err := client.Snapshots.Get(ctx, "my-python-env")
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Printf("Snapshot %s: %s\n", snapshot.Name, snapshot.State)
+//
+// Returns the [types.Snapshot] or an error if not found.
 func (s *SnapshotService) Get(ctx context.Context, nameOrID string) (*types.Snapshot, error) {
 	result, httpResp, err := s.client.apiClient.SnapshotsAPI.GetSnapshot(
 		s.client.getAuthContext(ctx),
@@ -74,7 +139,40 @@ func (s *SnapshotService) Get(ctx context.Context, nameOrID string) (*types.Snap
 	return mapSnapshotFromAPI(result), nil
 }
 
-// Create creates a new snapshot from an image and returns a channel for streaming build logs
+// Create builds a new snapshot from an image and streams build logs.
+//
+// The image parameter can be either a Docker image reference string (e.g., "python:3.11")
+// or an [DockerImage] builder object for custom Dockerfile definitions.
+//
+// Parameters:
+//   - params: Snapshot creation parameters including name, image, resources, and entrypoint
+//
+// Example:
+//
+//	// Create from Docker Hub image
+//	snapshot, logChan, err := client.Snapshots.Create(ctx, &types.CreateSnapshotParams{
+//	    Name:  "my-env",
+//	    Image: "python:3.11-slim",
+//	})
+//	if err != nil {
+//	    return err
+//	}
+//
+//	// Stream build logs
+//	for log := range logChan {
+//	    fmt.Println(log)
+//	}
+//
+//	// Create with custom image and resources
+//	image := daytona.Base("python:3.11").PipInstall([]string{"numpy"})
+//	snapshot, logChan, err := client.Snapshots.Create(ctx, &types.CreateSnapshotParams{
+//	    Name:  "custom-env",
+//	    Image: image,
+//	    Resources: &types.Resources{CPU: 2, Memory: 4096},
+//	})
+//
+// Returns the created [types.Snapshot], a channel for streaming build logs, or an error.
+// The log channel is closed when the build completes or fails.
 func (s *SnapshotService) Create(ctx context.Context, params *types.CreateSnapshotParams) (*types.Snapshot, <-chan string, error) {
 	// Build create snapshot request
 	req := s.client.apiClient.SnapshotsAPI.CreateSnapshot(s.client.getAuthContext(ctx))
@@ -87,7 +185,7 @@ func (s *SnapshotService) Create(ctx context.Context, params *types.CreateSnapsh
 	if imageStr, ok := params.Image.(string); ok {
 		// When image is a string, use ImageName field (not BuildInfo)
 		createReq.ImageName = &imageStr
-	} else if img, ok := params.Image.(*Image); ok {
+	} else if img, ok := params.Image.(*DockerImage); ok {
 		// Process Image builder
 		contextHashes, err := s.processImageContext(ctx, img)
 		if err != nil {
@@ -150,7 +248,7 @@ func (s *SnapshotService) Create(ctx context.Context, params *types.CreateSnapsh
 }
 
 // processImageContext processes image contexts and uploads them to object storage
-func (s *SnapshotService) processImageContext(ctx context.Context, image *Image) ([]string, error) {
+func (s *SnapshotService) processImageContext(ctx context.Context, image *DockerImage) ([]string, error) {
 	contexts := image.Contexts()
 	if len(contexts) == 0 {
 		return []string{}, nil
@@ -184,7 +282,22 @@ func (s *SnapshotService) processImageContext(ctx context.Context, image *Image)
 	return contextHashes, nil
 }
 
-// Delete deletes a snapshot
+// Delete permanently removes a snapshot.
+//
+// Sandboxes created from this snapshot will continue to work, but no new sandboxes
+// can be created from it after deletion.
+//
+// Parameters:
+//   - snapshot: The snapshot to delete
+//
+// Example:
+//
+//	err := client.Snapshots.Delete(ctx, snapshot)
+//	if err != nil {
+//	    return err
+//	}
+//
+// Returns an error if deletion fails.
 func (s *SnapshotService) Delete(ctx context.Context, snapshot *types.Snapshot) error {
 	httpResp, err := s.client.apiClient.SnapshotsAPI.RemoveSnapshot(
 		s.client.getAuthContext(ctx),

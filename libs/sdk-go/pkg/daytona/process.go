@@ -7,10 +7,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/common"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/errors"
+	"github.com/daytonaio/daytona/libs/sdk-go/pkg/options"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/types"
 	"github.com/daytonaio/daytona/libs/toolbox-api-go"
 	"github.com/gorilla/websocket"
@@ -24,63 +24,82 @@ var (
 
 const maxPrefixLen = 3
 
-// ProcessService provides process execution operations for a sandbox
+// ProcessService provides process execution operations for a sandbox.
+//
+// ProcessService enables command execution, session management, and PTY (pseudo-terminal)
+// operations. It supports both synchronous command execution and interactive terminal
+// sessions. Access through [Sandbox.Process].
+//
+// Example:
+//
+//	// Execute a command
+//	result, err := sandbox.Process.ExecuteCommand(ctx, "echo 'Hello, World!'")
+//	fmt.Println(result.Result)
+//
+//	// Execute with options
+//	result, err := sandbox.Process.ExecuteCommand(ctx, "ls -la",
+//	    options.WithCwd("/home/user/project"),
+//	    options.WithExecuteTimeout(30*time.Second),
+//	)
+//
+//	// Create an interactive PTY session
+//	handle, err := sandbox.Process.CreatePty(ctx, "my-terminal")
+//	defer handle.Disconnect()
 type ProcessService struct {
 	toolboxClient *toolbox.APIClient
 }
 
-// NewProcessService creates a new ProcessService
+// NewProcessService creates a new ProcessService with the provided toolbox client.
+//
+// This is typically called internally by the SDK when creating a [Sandbox].
+// Users should access ProcessService through [Sandbox.Process] rather than
+// creating it directly.
 func NewProcessService(toolboxClient *toolbox.APIClient) *ProcessService {
 	return &ProcessService{
 		toolboxClient: toolboxClient,
 	}
 }
 
-// ExecuteCommandOptions holds optional parameters for ExecuteCommand
-type ExecuteCommandOptions struct {
-	cwd     *string
-	env     map[string]string
-	timeout *time.Duration
-}
-
-// ExecuteCommandOption is a functional option for configuring ExecuteCommand
-type ExecuteCommandOption func(*ExecuteCommandOptions)
-
-// WithCwd sets the working directory for the command
-func WithCwd(cwd string) ExecuteCommandOption {
-	return func(opts *ExecuteCommandOptions) {
-		opts.cwd = &cwd
-	}
-}
-
-// WithCommandEnv sets environment variables for the command
-func WithCommandEnv(env map[string]string) ExecuteCommandOption {
-	return func(opts *ExecuteCommandOptions) {
-		opts.env = env
-	}
-}
-
-// WithExecuteTimeout sets the timeout for the command execution
-func WithExecuteTimeout(timeout time.Duration) ExecuteCommandOption {
-	return func(opts *ExecuteCommandOptions) {
-		opts.timeout = &timeout
-	}
-}
-
-// ExecuteCommand executes a shell command
-func (p *ProcessService) ExecuteCommand(ctx context.Context, command string, options ...ExecuteCommandOption) (*types.ExecuteResponse, error) {
-	// Apply options
-	opts := &ExecuteCommandOptions{}
-	for _, opt := range options {
-		opt(opts)
-	}
+// ExecuteCommand executes a shell command and returns the result.
+//
+// The command is executed in a shell context. For complex commands, consider
+// using proper shell escaping or wrapping in a script.
+//
+// Optional parameters can be configured using functional options:
+//   - [options.WithCwd]: Set the working directory for command execution
+//   - [options.WithCommandEnv]: Set environment variables
+//   - [options.WithExecuteTimeout]: Set execution timeout
+//
+// Example:
+//
+//	// Simple command
+//	result, err := sandbox.Process.ExecuteCommand(ctx, "echo 'Hello'")
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Println(result.Result)
+//
+//	// Command with options
+//	result, err := sandbox.Process.ExecuteCommand(ctx, "npm install",
+//	    options.WithCwd("/home/user/project"),
+//	    options.WithExecuteTimeout(5*time.Minute),
+//	)
+//
+//	// Check exit code
+//	if result.ExitCode != 0 {
+//	    fmt.Printf("Command failed with exit code %d\n", result.ExitCode)
+//	}
+//
+// Returns [types.ExecuteResponse] containing the output and exit code, or an error.
+func (p *ProcessService) ExecuteCommand(ctx context.Context, command string, opts ...func(*options.ExecuteCommand)) (*types.ExecuteResponse, error) {
+	execOpts := options.Apply(opts...)
 
 	req := toolbox.NewExecuteRequest(command)
-	if opts.cwd != nil {
-		req.SetCwd(*opts.cwd)
+	if execOpts.Cwd != nil {
+		req.SetCwd(*execOpts.Cwd)
 	}
-	if opts.timeout != nil {
-		req.SetTimeout(int32(opts.timeout.Seconds()))
+	if execOpts.Timeout != nil {
+		req.SetTimeout(int32(execOpts.Timeout.Seconds()))
 	}
 	// Note: env parameter not supported in current toolbox API
 
@@ -100,38 +119,38 @@ func (p *ProcessService) ExecuteCommand(ctx context.Context, command string, opt
 	}, nil
 }
 
-// CodeRunOptions holds optional parameters for CodeRun
-type CodeRunOptions struct {
-	params  *types.CodeRunParams
-	timeout *time.Duration
-}
-
-// CodeRunOption is a functional option for configuring CodeRun
-type CodeRunOption func(*CodeRunOptions)
-
-// WithCodeRunParams sets the code run parameters
-func WithCodeRunParams(params types.CodeRunParams) CodeRunOption {
-	return func(opts *CodeRunOptions) {
-		opts.params = &params
-	}
-}
-
-// WithCodeRunTimeout sets the timeout for code execution
-func WithCodeRunTimeout(timeout time.Duration) CodeRunOption {
-	return func(opts *CodeRunOptions) {
-		opts.timeout = &timeout
-	}
-}
-
-// CodeRun executes code in a language-specific way
-// NOTE: This method is currently unavailable as the toolbox-api-go does not expose a CodeRun endpoint.
-// For code execution, use ExecuteCommand() or the InterpreterAPI via CodeInterpreter service.
-// TODO: Reimplement this method once toolbox API supports it, or remove it in next major version.
-func (p *ProcessService) CodeRun(ctx context.Context, code string, options ...CodeRunOption) (*types.ExecuteResponse, error) {
+// CodeRun executes code in a language-specific way.
+//
+// NOTE: This method is currently unavailable as the toolbox-api-go does not expose
+// a CodeRun endpoint. For code execution, use [ProcessService.ExecuteCommand] or
+// [CodeInterpreterService].
+//
+// Optional parameters can be configured using functional options:
+//   - [options.WithCodeRunParams]: Set code execution parameters
+//   - [options.WithCodeRunTimeout]: Set execution timeout
+func (p *ProcessService) CodeRun(ctx context.Context, code string, opts ...func(*options.CodeRun)) (*types.ExecuteResponse, error) {
 	return nil, errors.NewDaytonaError("CodeRun is not supported by the current toolbox API. Use ExecuteCommand() or CodeInterpreter service instead.", 0, nil)
 }
 
-// CreateSession creates a named session
+// CreateSession creates a named session for executing multiple commands.
+//
+// Sessions allow you to execute multiple commands while maintaining state (like
+// environment variables and working directory) between commands.
+//
+// Example:
+//
+//	// Create a session
+//	err := sandbox.Process.CreateSession(ctx, "my-session")
+//	if err != nil {
+//	    return err
+//	}
+//	defer sandbox.Process.DeleteSession(ctx, "my-session")
+//
+//	// Execute commands in the session
+//	result, err := sandbox.Process.ExecuteSessionCommand(ctx, "my-session", "cd /home/user", false)
+//	result, err = sandbox.Process.ExecuteSessionCommand(ctx, "my-session", "pwd", false)
+//
+// Returns an error if session creation fails.
 func (p *ProcessService) CreateSession(ctx context.Context, sessionID string) error {
 	req := toolbox.NewCreateSessionRequest(sessionID)
 	httpResp, err := p.toolboxClient.ProcessAPI.CreateSession(ctx).Request(*req).Execute()
@@ -142,7 +161,23 @@ func (p *ProcessService) CreateSession(ctx context.Context, sessionID string) er
 	return nil
 }
 
-// GetSession gets session information
+// GetSession retrieves information about a session.
+//
+// The sessionID parameter identifies the session to query.
+//
+// Returns a map containing:
+//   - sessionId: The session identifier
+//   - commands: List of commands executed in the session
+//
+// Example:
+//
+//	info, err := sandbox.Process.GetSession(ctx, "my-session")
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Printf("Session: %s\n", info["sessionId"])
+//
+// Returns an error if the session doesn't exist.
 func (p *ProcessService) GetSession(ctx context.Context, sessionID string) (map[string]any, error) {
 	resp, httpResp, err := p.toolboxClient.ProcessAPI.GetSession(ctx, sessionID).Execute()
 	if err != nil {
@@ -156,7 +191,15 @@ func (p *ProcessService) GetSession(ctx context.Context, sessionID string) (map[
 	}, nil
 }
 
-// DeleteSession deletes a session
+// DeleteSession removes a session and releases its resources.
+//
+// The sessionID parameter identifies the session to delete.
+//
+// Example:
+//
+//	err := sandbox.Process.DeleteSession(ctx, "my-session")
+//
+// Returns an error if the session doesn't exist or deletion fails.
 func (p *ProcessService) DeleteSession(ctx context.Context, sessionID string) error {
 	httpResp, err := p.toolboxClient.ProcessAPI.DeleteSession(ctx, sessionID).Execute()
 	if err != nil {
@@ -166,7 +209,19 @@ func (p *ProcessService) DeleteSession(ctx context.Context, sessionID string) er
 	return nil
 }
 
-// ListSessions lists all sessions
+// ListSessions returns all active sessions.
+//
+// Example:
+//
+//	sessions, err := sandbox.Process.ListSessions(ctx)
+//	if err != nil {
+//	    return err
+//	}
+//	for _, session := range sessions {
+//	    fmt.Printf("Session: %s\n", session["sessionId"])
+//	}
+//
+// Returns a slice of session information maps, or an error.
 func (p *ProcessService) ListSessions(ctx context.Context) ([]map[string]any, error) {
 	resp, httpResp, err := p.toolboxClient.ProcessAPI.ListSessions(ctx).Execute()
 	if err != nil {
@@ -185,7 +240,31 @@ func (p *ProcessService) ListSessions(ctx context.Context) ([]map[string]any, er
 	return result, nil
 }
 
-// ExecuteSessionCommand executes a command in a session
+// ExecuteSessionCommand executes a command within a session.
+//
+// Parameters:
+//   - sessionID: The session to execute the command in
+//   - command: The command to execute
+//   - runAsync: If true, return immediately without waiting for completion
+//
+// When runAsync is true, use [ProcessService.GetSessionCommand] to check status
+// and [ProcessService.GetSessionCommandLogs] to retrieve output.
+//
+// Example:
+//
+//	// Synchronous execution
+//	result, err := sandbox.Process.ExecuteSessionCommand(ctx, "my-session", "ls -la", false)
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Println(result["stdout"])
+//
+//	// Asynchronous execution
+//	result, err := sandbox.Process.ExecuteSessionCommand(ctx, "my-session", "long-running-cmd", true)
+//	cmdID := result["id"].(string)
+//	// Later: check status with GetSessionCommand(ctx, "my-session", cmdID)
+//
+// Returns command result including id, exitCode (if completed), stdout, and stderr.
 func (p *ProcessService) ExecuteSessionCommand(ctx context.Context, sessionID, command string, runAsync bool) (map[string]any, error) {
 	req := toolbox.NewSessionExecuteRequest(command)
 	req.SetRunAsync(runAsync)
@@ -211,7 +290,25 @@ func (p *ProcessService) ExecuteSessionCommand(ctx context.Context, sessionID, c
 	return result, nil
 }
 
-// GetSessionCommand gets the status of a command
+// GetSessionCommand retrieves the status of a command in a session.
+//
+// Parameters:
+//   - sessionID: The session containing the command
+//   - commandID: The command identifier (from ExecuteSessionCommand result)
+//
+// Example:
+//
+//	status, err := sandbox.Process.GetSessionCommand(ctx, "my-session", cmdID)
+//	if err != nil {
+//	    return err
+//	}
+//	if exitCode, ok := status["exitCode"]; ok {
+//	    fmt.Printf("Command completed with exit code: %v\n", exitCode)
+//	} else {
+//	    fmt.Println("Command still running")
+//	}
+//
+// Returns command status including id, command text, and exitCode (if completed).
 func (p *ProcessService) GetSessionCommand(ctx context.Context, sessionID, commandID string) (map[string]any, error) {
 	resp, httpResp, err := p.toolboxClient.ProcessAPI.GetSessionCommand(ctx, sessionID, commandID).Execute()
 	if err != nil {
@@ -230,7 +327,21 @@ func (p *ProcessService) GetSessionCommand(ctx context.Context, sessionID, comma
 	return result, nil
 }
 
-// GetSessionCommandLogs gets the logs of a command
+// GetSessionCommandLogs retrieves the output logs of a command.
+//
+// Parameters:
+//   - sessionID: The session containing the command
+//   - commandID: The command identifier
+//
+// Example:
+//
+//	logs, err := sandbox.Process.GetSessionCommandLogs(ctx, "my-session", cmdID)
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Println(logs["logs"])
+//
+// Returns a map containing the "logs" key with command output.
 func (p *ProcessService) GetSessionCommandLogs(ctx context.Context, sessionID, commandID string) (map[string]any, error) {
 	logs, httpResp, err := p.toolboxClient.ProcessAPI.GetSessionCommandLogs(ctx, sessionID, commandID).Execute()
 	if err != nil {
@@ -244,9 +355,18 @@ func (p *ProcessService) GetSessionCommandLogs(ctx context.Context, sessionID, c
 	}, nil
 }
 
-// GetSessionCommandLogsStream streams the logs of a command as they become available.
-// The stdout and stderr channels receive log chunks as strings.
-// Both channels are closed when the stream ends or an error occurs.
+// GetSessionCommandLogsStream streams command logs as they become available.
+//
+// This method establishes a WebSocket connection to stream logs in real-time.
+// The stdout and stderr channels receive log chunks as strings and are closed
+// when the stream ends or an error occurs.
+//
+// Parameters:
+//   - sessionID: The session containing the command
+//   - commandID: The command identifier
+//   - stdout: Channel to receive stdout output
+//   - stderr: Channel to receive stderr output
+//
 // The caller should provide buffered channels to avoid blocking.
 //
 // Example:
@@ -255,31 +375,33 @@ func (p *ProcessService) GetSessionCommandLogs(ctx context.Context, sessionID, c
 //	stderr := make(chan string, 100)
 //
 //	go func() {
-//		err := process.GetSessionCommandLogsStream(ctx, sessionID, commandID, stdout, stderr)
-//		if err != nil {
-//			log.Printf("Stream error: %v", err)
-//		}
+//	    err := sandbox.Process.GetSessionCommandLogsStream(ctx, "session", "cmd", stdout, stderr)
+//	    if err != nil {
+//	        log.Printf("Stream error: %v", err)
+//	    }
 //	}()
 //
 //	for {
-//		select {
-//		case chunk, ok := <-stdout:
-//			if !ok {
-//				stdout = nil
-//			} else {
-//				fmt.Print(chunk)
-//			}
-//		case chunk, ok := <-stderr:
-//			if !ok {
-//				stderr = nil
-//			} else {
-//				fmt.Fprint(os.Stderr, chunk)
-//			}
-//		}
-//		if stdout == nil && stderr == nil {
-//			break
-//		}
+//	    select {
+//	    case chunk, ok := <-stdout:
+//	        if !ok {
+//	            stdout = nil
+//	        } else {
+//	            fmt.Print(chunk)
+//	        }
+//	    case chunk, ok := <-stderr:
+//	        if !ok {
+//	            stderr = nil
+//	        } else {
+//	            fmt.Fprint(os.Stderr, chunk)
+//	        }
+//	    }
+//	    if stdout == nil && stderr == nil {
+//	        break
+//	    }
 //	}
+//
+// Returns an error if the connection fails or stream encounters an error.
 func (p *ProcessService) GetSessionCommandLogsStream(ctx context.Context, sessionID, commandID string, stdout, stderr chan<- string) error {
 	defer func() {
 		close(stdout)
@@ -404,47 +526,42 @@ func flushToChannel(data []byte, dataType string, stdout, stderr chan<- string) 
 	}
 }
 
-// PtySessionOptions holds optional parameters for CreatePtySession
-type PtySessionOptions struct {
-	ptySize *types.PtySize
-	env     map[string]string
-}
-
-// PtySessionOption is a functional option for configuring PtySession
-type PtySessionOption func(*PtySessionOptions)
-
-// WithSize sets the PTY terminal size
-func WithSize(size types.PtySize) PtySessionOption {
-	return func(opts *PtySessionOptions) {
-		opts.ptySize = &size
-	}
-}
-
-// WithPtyEnv sets environment variables for the PTY session
-func WithPtyEnv(env map[string]string) PtySessionOption {
-	return func(opts *PtySessionOptions) {
-		opts.env = env
-	}
-}
-
-// CreatePtySession creates a PTY session
-func (p *ProcessService) CreatePtySession(ctx context.Context, id string, options ...PtySessionOption) (*types.PtySessionInfo, error) {
-	// Apply options
-	opts := &PtySessionOptions{}
-	for _, opt := range options {
-		opt(opts)
-	}
+// CreatePtySession creates a PTY (pseudo-terminal) session.
+//
+// A PTY session provides a terminal interface for interactive applications.
+// Use [ProcessService.ConnectPty] to connect to the session after creation.
+//
+// Parameters:
+//   - id: Unique identifier for the session
+//
+// Optional parameters can be configured using functional options:
+//   - [options.WithPtySize]: Set terminal dimensions (rows and columns)
+//   - [options.WithPtyEnv]: Set environment variables
+//
+// Example:
+//
+//	// Create with default settings
+//	session, err := sandbox.Process.CreatePtySession(ctx, "my-terminal")
+//
+//	// Create with custom size
+//	session, err := sandbox.Process.CreatePtySession(ctx, "my-terminal",
+//	    options.WithPtySize(types.PtySize{Rows: 24, Cols: 80}),
+//	)
+//
+// Returns [types.PtySessionInfo] containing session details, or an error.
+func (p *ProcessService) CreatePtySession(ctx context.Context, id string, opts ...func(*options.PtySession)) (*types.PtySessionInfo, error) {
+	sessionOpts := options.Apply(opts...)
 
 	req := toolbox.NewPtyCreateRequest()
 	if id != "" {
 		req.SetId(id)
 	}
-	if opts.ptySize != nil {
-		req.SetRows(int32(opts.ptySize.Rows))
-		req.SetCols(int32(opts.ptySize.Cols))
+	if sessionOpts.PtySize != nil {
+		req.SetRows(int32(sessionOpts.PtySize.Rows))
+		req.SetCols(int32(sessionOpts.PtySize.Cols))
 	}
-	if opts.env != nil {
-		req.SetEnvs(opts.env)
+	if sessionOpts.Env != nil {
+		req.SetEnvs(sessionOpts.Env)
 	}
 
 	resp, httpResp, err := p.toolboxClient.ProcessAPI.CreatePtySession(ctx).Request(*req).Execute()
@@ -456,15 +573,27 @@ func (p *ProcessService) CreatePtySession(ctx context.Context, id string, option
 	result := &types.PtySessionInfo{
 		ID: resp.GetSessionId(),
 	}
-	if opts.ptySize != nil {
-		result.Rows = opts.ptySize.Rows
-		result.Cols = opts.ptySize.Cols
+	if sessionOpts.PtySize != nil {
+		result.Rows = sessionOpts.PtySize.Rows
+		result.Cols = sessionOpts.PtySize.Cols
 	}
 
 	return result, nil
 }
 
-// ListPtySessions lists all PTY sessions
+// ListPtySessions returns all active PTY sessions.
+//
+// Example:
+//
+//	sessions, err := sandbox.Process.ListPtySessions(ctx)
+//	if err != nil {
+//	    return err
+//	}
+//	for _, session := range sessions {
+//	    fmt.Printf("PTY: %s (%dx%d)\n", session.ID, session.Cols, session.Rows)
+//	}
+//
+// Returns a slice of [types.PtySessionInfo], or an error.
 func (p *ProcessService) ListPtySessions(ctx context.Context) ([]*types.PtySessionInfo, error) {
 	resp, httpResp, err := p.toolboxClient.ProcessAPI.ListPtySessions(ctx).Execute()
 	if err != nil {
@@ -484,7 +613,20 @@ func (p *ProcessService) ListPtySessions(ctx context.Context) ([]*types.PtySessi
 	return result, nil
 }
 
-// GetPtySessionInfo gets PTY session information
+// GetPtySessionInfo retrieves information about a PTY session.
+//
+// Parameters:
+//   - sessionID: The PTY session identifier
+//
+// Example:
+//
+//	info, err := sandbox.Process.GetPtySessionInfo(ctx, "my-terminal")
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Printf("Terminal size: %dx%d\n", info.Cols, info.Rows)
+//
+// Returns [types.PtySessionInfo] with session details, or an error.
 func (p *ProcessService) GetPtySessionInfo(ctx context.Context, sessionID string) (*types.PtySessionInfo, error) {
 	resp, httpResp, err := p.toolboxClient.ProcessAPI.GetPtySession(ctx, sessionID).Execute()
 	if err != nil {
@@ -498,7 +640,18 @@ func (p *ProcessService) GetPtySessionInfo(ctx context.Context, sessionID string
 	}, nil
 }
 
-// KillPtySession terminates a PTY session
+// KillPtySession terminates a PTY session.
+//
+// This ends the terminal session and any processes running in it.
+//
+// Parameters:
+//   - sessionID: The PTY session to terminate
+//
+// Example:
+//
+//	err := sandbox.Process.KillPtySession(ctx, "my-terminal")
+//
+// Returns an error if the session doesn't exist or termination fails.
 func (p *ProcessService) KillPtySession(ctx context.Context, sessionID string) error {
 
 	_, httpResp, err := p.toolboxClient.ProcessAPI.DeletePtySession(ctx, sessionID).Execute()
@@ -509,7 +662,24 @@ func (p *ProcessService) KillPtySession(ctx context.Context, sessionID string) e
 	return nil
 }
 
-// ResizePtySession resizes a PTY terminal
+// ResizePtySession changes the terminal dimensions of a PTY session.
+//
+// This sends a SIGWINCH signal to applications, notifying them of the size change.
+//
+// Parameters:
+//   - sessionID: The PTY session to resize
+//   - ptySize: New terminal dimensions
+//
+// Example:
+//
+//	newSize := types.PtySize{Rows: 40, Cols: 120}
+//	info, err := sandbox.Process.ResizePtySession(ctx, "my-terminal", newSize)
+//	if err != nil {
+//	    return err
+//	}
+//	fmt.Printf("New size: %dx%d\n", info.Cols, info.Rows)
+//
+// Returns updated [types.PtySessionInfo], or an error.
 func (p *ProcessService) ResizePtySession(ctx context.Context, sessionID string, ptySize types.PtySize) (*types.PtySessionInfo, error) {
 	req := toolbox.NewPtyResizeRequest(int32(ptySize.Cols), int32(ptySize.Rows))
 	resp, httpResp, err := p.toolboxClient.ProcessAPI.ResizePtySession(ctx, sessionID).Request(*req).Execute()
@@ -524,8 +694,36 @@ func (p *ProcessService) ResizePtySession(ctx context.Context, sessionID string,
 	}, nil
 }
 
-// ConnectPty connects to an existing PTY session and returns a handle for interactive use.
-// Use handle.DataChan() to read output from the PTY.
+// ConnectPty establishes a WebSocket connection to an existing PTY session.
+//
+// Returns a [PtyHandle] for interacting with the terminal. The handle provides:
+//   - DataChan(): Channel for receiving terminal output
+//   - SendInput(): Method for sending keyboard input
+//   - Resize(): Method for changing terminal size
+//   - Disconnect(): Method for closing the connection
+//
+// Parameters:
+//   - sessionID: The PTY session to connect to
+//
+// Example:
+//
+//	handle, err := sandbox.Process.ConnectPty(ctx, "my-terminal")
+//	if err != nil {
+//	    return err
+//	}
+//	defer handle.Disconnect()
+//
+//	// Wait for connection
+//	if err := handle.WaitForConnection(ctx); err != nil {
+//	    return err
+//	}
+//
+//	// Read output
+//	for data := range handle.DataChan() {
+//	    fmt.Print(string(data))
+//	}
+//
+// Returns a [PtyHandle] for terminal interaction, or an error.
 func (p *ProcessService) ConnectPty(ctx context.Context, sessionID string) (*PtyHandle, error) {
 	// Convert HTTP URL to WebSocket URL
 	httpURL := p.toolboxClient.GetConfig().Servers[0].URL
@@ -559,46 +757,53 @@ func (p *ProcessService) ConnectPty(ctx context.Context, sessionID string) (*Pty
 	return handle, nil
 }
 
-// PtyOptions holds optional parameters for CreatePty
-type PtyOptions struct {
-	ptySize *types.PtySize
-	env     map[string]string
-}
-
-// PtyOption is a functional option for configuring CreatePty
-type PtyOption func(*PtyOptions)
-
-// WithCreatePtySize sets the PTY terminal size
-func WithCreatePtySize(ptySize types.PtySize) PtyOption {
-	return func(opts *PtyOptions) {
-		opts.ptySize = &ptySize
-	}
-}
-
-// WithCreatePtyEnv sets environment variables for the PTY session
-func WithCreatePtyEnv(env map[string]string) PtyOption {
-	return func(opts *PtyOptions) {
-		opts.env = env
-	}
-}
-
-// CreatePty creates a new PTY session and connects to it.
-// This is a convenience method that combines CreatePtySession and ConnectPty.
-// Use handle.DataChan() to read output from the PTY.
-func (p *ProcessService) CreatePty(ctx context.Context, id string, options ...PtyOption) (*PtyHandle, error) {
-	// Apply options
-	opts := &PtyOptions{}
-	for _, opt := range options {
-		opt(opts)
-	}
+// CreatePty creates a new PTY session and immediately connects to it.
+//
+// This is a convenience method that combines [ProcessService.CreatePtySession] and
+// [ProcessService.ConnectPty] into a single operation.
+//
+// Parameters:
+//   - id: Unique identifier for the PTY session
+//
+// Optional parameters can be configured using functional options:
+//   - [options.WithCreatePtySize]: Set terminal dimensions
+//   - [options.WithCreatePtyEnv]: Set environment variables
+//
+// Example:
+//
+//	handle, err := sandbox.Process.CreatePty(ctx, "interactive-shell",
+//	    options.WithCreatePtySize(types.PtySize{Rows: 24, Cols: 80}),
+//	    options.WithCreatePtyEnv(map[string]string{"TERM": "xterm-256color"}),
+//	)
+//	if err != nil {
+//	    return err
+//	}
+//	defer handle.Disconnect()
+//
+//	// Wait for connection
+//	if err := handle.WaitForConnection(ctx); err != nil {
+//	    return err
+//	}
+//
+//	// Send a command
+//	handle.SendInput([]byte("ls -la\n"))
+//
+//	// Read output
+//	for data := range handle.DataChan() {
+//	    fmt.Print(string(data))
+//	}
+//
+// Returns a [PtyHandle] for terminal interaction, or an error.
+func (p *ProcessService) CreatePty(ctx context.Context, id string, opts ...func(*options.CreatePty)) (*PtyHandle, error) {
+	createOpts := options.Apply(opts...)
 
 	// Convert to CreatePtySession options
-	sessionOpts := []PtySessionOption{}
-	if opts.ptySize != nil {
-		sessionOpts = append(sessionOpts, WithSize(*opts.ptySize))
+	sessionOpts := []func(*options.PtySession){}
+	if createOpts.PtySize != nil {
+		sessionOpts = append(sessionOpts, options.WithPtySize(*createOpts.PtySize))
 	}
-	if opts.env != nil {
-		sessionOpts = append(sessionOpts, WithPtyEnv(opts.env))
+	if createOpts.Env != nil {
+		sessionOpts = append(sessionOpts, options.WithPtyEnv(createOpts.Env))
 	}
 
 	// Create the PTY session

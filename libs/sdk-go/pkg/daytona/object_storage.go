@@ -21,7 +21,7 @@ import (
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/errors"
 )
 
-// objectStorageConfig represents object storage configuration
+// objectStorageConfig holds configuration for S3-compatible object storage.
 type objectStorageConfig struct {
 	EndpointURL     string
 	AccessKeyID     string
@@ -30,13 +30,16 @@ type objectStorageConfig struct {
 	BucketName      string
 }
 
-// objectStorage handles S3-compatible object storage operations
+// objectStorage handles S3-compatible object storage operations for uploading
+// build contexts and other artifacts. This is used internally by the SDK.
 type objectStorage struct {
 	client     *s3.Client
 	bucketName string
 }
 
-// NewObjectStorage creates a new ObjectStorage instance
+// NewObjectStorage creates a new objectStorage instance.
+//
+// This is used internally by the SDK for uploading build contexts.
 func NewObjectStorage(config objectStorageConfig) *objectStorage {
 	// Extract region from endpoint URL
 	region := "us-east-1" // default
@@ -81,7 +84,17 @@ func NewObjectStorage(config objectStorageConfig) *objectStorage {
 	}
 }
 
-// Upload uploads a file or directory to object storage
+// Upload uploads a file or directory to object storage as a tar archive.
+//
+// The content is hashed and deduplicated - if the same content exists, it returns
+// the existing hash without re-uploading.
+//
+// Parameters:
+//   - path: Local path to the file or directory
+//   - organizationID: Organization identifier for the storage prefix
+//   - archiveBasePath: Base path within the tar archive
+//
+// Returns the content hash (used as identifier) or an error.
 func (objStorage *objectStorage) Upload(ctx context.Context, path, organizationID, archiveBasePath string) (string, error) {
 	// Check if path exists
 	if _, err := objStorage.statPath(path); err != nil {
@@ -311,7 +324,10 @@ func (objStorage *objectStorage) uploadAsTar(ctx context.Context, s3Key, sourceP
 	return nil
 }
 
-// PushAccessCredentials represents push access credentials from the API
+// PushAccessCredentials holds temporary credentials for uploading to object storage.
+//
+// These credentials are obtained from the API and used for uploading build contexts
+// when creating snapshots with custom [DockerImage] definitions.
 type PushAccessCredentials struct {
 	StorageURL     string `json:"storageUrl"`
 	AccessKey      string `json:"accessKey"`

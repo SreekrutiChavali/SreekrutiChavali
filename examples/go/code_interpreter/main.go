@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/daytona"
+	"github.com/daytonaio/daytona/libs/sdk-go/pkg/options"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/types"
 )
 
@@ -30,7 +31,7 @@ func main() {
 		},
 	}
 
-	sandbox, err := client.Create(ctx, params, daytona.WithTimeout(90*time.Second))
+	sandbox, err := client.Create(ctx, params, options.WithTimeout(90*time.Second))
 	if err != nil {
 		log.Fatalf("Failed to create sandbox: %v", err)
 	}
@@ -110,7 +111,7 @@ print("Done!")`,
 		`import os
 print(f"MY_VAR: {os.environ.get('MY_VAR')}")
 print(f"MY_NUMBER: {os.environ.get('MY_NUMBER')}")`,
-		daytona.WithEnv(env),
+		options.WithEnv(env),
 	)
 	if err != nil {
 		log.Fatalf("Failed to run code: %v", err)
@@ -155,7 +156,7 @@ x = 1 / 0`,
 print("Starting long operation...")
 time.sleep(10)  # This will timeout after 2 seconds
 print("This won't be printed")`,
-		daytona.WithInterpreterTimeout(2*time.Second),
+		options.WithInterpreterTimeout(2*time.Second),
 	)
 	if err != nil {
 		log.Fatalf("Failed to run code: %v", err)
@@ -216,7 +217,7 @@ print(json.dumps(result, indent=2))`,
 		`import os
 print(f"Current directory: {os.getcwd()}")
 print(f"Files: {os.listdir('.')[:5]}")  # Show first 5 files`,
-		daytona.WithCustomContext(contextID),
+		options.WithCustomContext(contextID),
 	)
 	if err != nil {
 		log.Fatalf("Failed to run code in custom context: %v", err)

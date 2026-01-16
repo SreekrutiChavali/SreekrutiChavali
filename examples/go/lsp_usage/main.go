@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/daytona"
+	"github.com/daytonaio/daytona/libs/sdk-go/pkg/options"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/types"
 )
 
@@ -32,7 +33,7 @@ func main() {
 			CPU:    1,
 			Memory: 1,
 		},
-	}, daytona.WithTimeout(120*time.Second))
+	}, options.WithTimeout(120*time.Second))
 
 	if err != nil {
 		log.Fatalf("Failed to create sandbox: %v", err)

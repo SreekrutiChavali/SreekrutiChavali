@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/daytona"
+	"github.com/daytonaio/daytona/libs/sdk-go/pkg/options"
 	"github.com/daytonaio/daytona/libs/sdk-go/pkg/types"
 )
 
@@ -30,7 +31,7 @@ func main() {
 		},
 	}
 
-	sandbox1, err := client.Create(ctx, params1, daytona.WithTimeout(90*time.Second))
+	sandbox1, err := client.Create(ctx, params1, options.WithTimeout(90*time.Second))
 	if err != nil {
 		log.Fatalf("Failed to create sandbox: %v", err)
 	}
@@ -52,7 +53,7 @@ func main() {
 		},
 	}
 
-	sandbox2, err := client.Create(ctx, params2, daytona.WithTimeout(90*time.Second))
+	sandbox2, err := client.Create(ctx, params2, options.WithTimeout(90*time.Second))
 	if err != nil {
 		log.Fatalf("Failed to create sandbox: %v", err)
 	}
@@ -69,12 +70,12 @@ func main() {
 	allowList := "192.168.1.0/16,10.0.0.0/24"
 	params3 := types.SnapshotParams{
 		SandboxBaseParams: types.SandboxBaseParams{
-			Language:           types.CodeLanguagePython,
-			NetworkAllowList:   &allowList,
+			Language:         types.CodeLanguagePython,
+			NetworkAllowList: &allowList,
 		},
 	}
 
-	sandbox3, err := client.Create(ctx, params3, daytona.WithTimeout(90*time.Second))
+	sandbox3, err := client.Create(ctx, params3, options.WithTimeout(90*time.Second))
 	if err != nil {
 		log.Fatalf("Failed to create sandbox: %v", err)
 	}
