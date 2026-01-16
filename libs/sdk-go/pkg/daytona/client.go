@@ -48,16 +48,11 @@
 //
 // Execute code in a sandbox:
 //
-//	result, err := sandbox.Process.CodeRun(ctx, "print('Hello, World!')", nil)
+//	result, err := sandbox.Process.CodeRun(ctx, "print('Hello, World!')")
 //
 // Run shell commands:
 //
-//	result, err := sandbox.Process.ExecuteCommand(ctx, "ls -la", nil)
-//
-// Manage files:
-//
-//	content, err := sandbox.Filesystem.ReadFile(ctx, "/home/user/file.txt")
-//	err = sandbox.Filesystem.WriteFile(ctx, "/home/user/new.txt", []byte("content"), nil)
+//	result, err := sandbox.Process.ExecuteCommand(ctx, "ls -la")
 package daytona
 
 import (

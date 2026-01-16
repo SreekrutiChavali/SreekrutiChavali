@@ -65,20 +65,13 @@ sandbox, err := client.Create(ctx, types.ImageParams{
 Execute code in a sandbox:
 
 ```
-result, err := sandbox.Process.CodeRun(ctx, "print('Hello, World!')", nil)
+result, err := sandbox.Process.CodeRun(ctx, "print('Hello, World!')")
 ```
 
 Run shell commands:
 
 ```
-result, err := sandbox.Process.ExecuteCommand(ctx, "ls -la", nil)
-```
-
-Manage files:
-
-```
-content, err := sandbox.Filesystem.ReadFile(ctx, "/home/user/file.txt")
-err = sandbox.Filesystem.WriteFile(ctx, "/home/user/new.txt", []byte("content"), nil)
+result, err := sandbox.Process.ExecuteCommand(ctx, "ls -la")
 ```
 
 ## Index
@@ -268,7 +261,7 @@ var Version = strings.TrimSpace(version)
 ```
 
 <a name="Client"></a>
-## type [Client](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L107-L125>)
+## type [Client](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L102-L120>)
 
 Client is the main entry point for interacting with the Daytona platform.
 
@@ -298,7 +291,7 @@ type Client struct {
 ```
 
 <a name="NewClient"></a>
-### func [NewClient](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L136>)
+### func [NewClient](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L131>)
 
 ```go
 func NewClient() (*Client, error)
@@ -347,7 +340,7 @@ func main() {
 
 
 <a name="NewClientWithConfig"></a>
-### func [NewClientWithConfig](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L159>)
+### func [NewClientWithConfig](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L154>)
 
 ```go
 func NewClientWithConfig(config *types.DaytonaConfig) (*Client, error)
@@ -409,7 +402,7 @@ func main() {
 
 
 <a name="Client.Create"></a>
-### func \(\*Client\) [Create](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L351>)
+### func \(\*Client\) [Create](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L346>)
 
 ```go
 func (c *Client) Create(ctx context.Context, params any, opts ...func(*options.CreateSandbox)) (*Sandbox, error)
@@ -703,7 +696,7 @@ func main() {
 
 
 <a name="Client.FindOne"></a>
-### func \(\*Client\) [FindOne](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L649>)
+### func \(\*Client\) [FindOne](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L644>)
 
 ```go
 func (c *Client) FindOne(ctx context.Context, sandboxIDOrName *string, labels map[string]string) (*Sandbox, error)
@@ -730,7 +723,7 @@ sandbox, err := client.FindOne(ctx, nil, map[string]string{
 Returns [errors.DaytonaNotFoundError](<https://pkg.go.dev/errors/#DaytonaNotFoundError>) if no matching sandbox is found.
 
 <a name="Client.Get"></a>
-### func \(\*Client\) [Get](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L589>)
+### func \(\*Client\) [Get](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L584>)
 
 ```go
 func (c *Client) Get(ctx context.Context, sandboxIDOrName string) (*Sandbox, error)
@@ -791,7 +784,7 @@ func main() {
 
 
 <a name="Client.List"></a>
-### func \(\*Client\) [List](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L694>)
+### func \(\*Client\) [List](<https://github.com/andrijaa/daytona/blob/main/libs/sdk-go/pkg/daytona/client.go#L689>)
 
 ```go
 func (c *Client) List(ctx context.Context, labels map[string]string, page *int, limit *int) (*PaginatedSandboxes, error)
