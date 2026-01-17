@@ -492,7 +492,6 @@ export const getSidebarConfig = (
         },
         {
           type: 'link',
-          type: 'link',
           href: localizePath('/docs/letta-code-agent', locale),
           label: t('sidebarconfig.lettacode'),
           disablePagination: true,
