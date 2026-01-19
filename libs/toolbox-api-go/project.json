@@ -1,0 +1,75 @@
+{
+  "name": "toolbox-api-go",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/toolbox-api-go",
+  "projectType": "library",
+  "targets": {
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "commands": [
+          "go mod download",
+          "go build -v ./..."
+        ]
+      }
+    },
+    "tidy": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "command": "go mod tidy"
+      }
+    },
+    "clean": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "commands": [
+          "go clean",
+          "rm -rf dist"
+        ]
+      }
+    },
+    "generate:api-client": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "commands": [
+          "npx @openapitools/openapi-generator-cli generate --git-repo-id=daytona --git-user-id=daytonaio -i ../../apps/daemon/pkg/toolbox/docs/swagger.json -g go --additional-properties=packageName=toolbox,isGoSubmodule=true --git-host=github.com -o .",
+          "go mod tidy"
+        ]
+      },
+      "dependsOn": [
+        {
+          "target": "openapi",
+          "projects": "daemon"
+        }
+      ]
+    },
+    "ci": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "commands": [
+          "go mod download",
+          "go build -v ./..."
+        ]
+      }
+    },
+    "all": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{projectRoot}",
+        "commands": [
+          "go clean",
+          "rm -rf dist",
+          "go mod tidy",
+          "go mod download",
+          "go build -v ./..."
+        ]
+      }
+    }
+  },
+  "tags": []
+}
