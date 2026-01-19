@@ -64,6 +64,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	apiclient "github.com/daytonaio/daytona/libs/api-client-go"
@@ -104,10 +105,13 @@ type Client struct {
 	jwtToken        string             // JWT token for authentication (alternative to apiKey)
 	organizationID  string             // Organization ID (required when using JWT)
 	apiURL          string             // Base URL for the Daytona API
-	target          string             // Target environment for sandbox creation
+	region          string             // Region for sandbox creation
 	httpClient      *http.Client       // HTTP client for API requests
 	defaultLanguage types.CodeLanguage // Default programming language for code execution
-	proxyToolboxURL string             // Cached toolbox proxy URL
+
+	// toolboxProxyCache caches toolbox proxy URLs per region.
+	// Key: region string, Value: proxy URL string
+	toolboxProxyCache sync.Map
 
 	// apiClient is the underlying OpenAPI-generated client
 	apiClient *apiclient.APIClient
@@ -174,7 +178,7 @@ func NewClientWithConfig(config *types.DaytonaConfig) (*Client, error) {
 			client.apiURL = config.APIUrl
 		}
 		if config.Target != "" {
-			client.target = config.Target
+			client.region = config.Target
 		}
 	}
 
@@ -209,8 +213,8 @@ func NewClientWithConfig(config *types.DaytonaConfig) (*Client, error) {
 		}
 	}
 
-	if client.target == "" {
-		client.target = os.Getenv("DAYTONA_TARGET")
+	if client.region == "" {
+		client.region = os.Getenv("DAYTONA_TARGET")
 	}
 
 	// Initialize api-client-go
@@ -275,9 +279,10 @@ func (c *Client) handleAPIError(err error, httpResp *http.Response) error {
 	}
 }
 
-// createToolboxClient creates a configured toolbox client for a specific sandbox
-func (c *Client) createToolboxClient(ctx context.Context, sandboxID string) (*toolbox.APIClient, error) {
-	proxyURL, err := c.getProxyToolboxURL(ctx)
+// createToolboxClient creates a configured toolbox client for a specific sandbox.
+// The region parameter is used as the key for caching the toolbox proxy URL.
+func (c *Client) createToolboxClient(ctx context.Context, sandboxID string, region string) (*toolbox.APIClient, error) {
+	proxyURL, err := c.getProxyToolboxURL(ctx, sandboxID, region)
 	if err != nil {
 		return nil, err
 	}
@@ -421,8 +426,8 @@ func (c *Client) Create(ctx context.Context, params any, opts ...func(*options.C
 	if baseParams.Labels != nil {
 		createReq.SetLabels(baseParams.Labels)
 	}
-	if c.target != "" {
-		createReq.SetTarget(c.target)
+	if c.region != "" {
+		createReq.SetTarget(c.region)
 	}
 	if baseParams.AutoStopInterval != nil {
 		createReq.SetAutoStopInterval(int32(*baseParams.AutoStopInterval))
@@ -503,7 +508,7 @@ func (c *Client) Create(ctx context.Context, params any, opts ...func(*options.C
 		return nil, errors.NewDaytonaError("Sandbox failed to start", 0, nil)
 	}
 
-	toolboxClient, err := c.createToolboxClient(ctx, sandboxResp.GetId())
+	toolboxClient, err := c.createToolboxClient(ctx, sandboxResp.GetId(), sandboxResp.GetTarget())
 	if err != nil {
 		return nil, err
 	}
@@ -518,7 +523,7 @@ func (c *Client) Create(ctx context.Context, params any, opts ...func(*options.C
 		autoDeleteInterval = int(*sandboxResp.AutoDeleteInterval)
 	}
 
-	sandbox := NewSandbox(c, toolboxClient, sandboxResp.GetId(), sandboxResp.GetName(), sandboxResp.GetState(), autoArchiveInterval, autoDeleteInterval, sandboxResp.GetNetworkBlockAll(), sandboxResp.NetworkAllowList)
+	sandbox := NewSandbox(c, toolboxClient, sandboxResp.GetId(), sandboxResp.GetName(), sandboxResp.GetState(), sandboxResp.GetTarget(), autoArchiveInterval, autoDeleteInterval, sandboxResp.GetNetworkBlockAll(), sandboxResp.NetworkAllowList)
 
 	// Handle snapshot build logs
 	if sandbox.State == apiclient.SANDBOXSTATE_PENDING_BUILD {
@@ -592,7 +597,7 @@ func (c *Client) Get(ctx context.Context, sandboxIDOrName string) (*Sandbox, err
 		return nil, errors.ConvertAPIError(err, httpResp)
 	}
 
-	toolboxClient, err := c.createToolboxClient(ctx, sandboxResp.GetId())
+	toolboxClient, err := c.createToolboxClient(ctx, sandboxResp.GetId(), sandboxResp.GetTarget())
 	if err != nil {
 		return nil, err
 	}
@@ -613,6 +618,7 @@ func (c *Client) Get(ctx context.Context, sandboxIDOrName string) (*Sandbox, err
 		sandboxResp.GetId(),
 		sandboxResp.GetName(),
 		sandboxResp.GetState(),
+		sandboxResp.GetTarget(),
 		autoArchiveInterval,
 		autoDeleteInterval,
 		sandboxResp.GetNetworkBlockAll(),
@@ -717,7 +723,7 @@ func (c *Client) List(ctx context.Context, labels map[string]string, page *int, 
 	items := result.GetItems()
 	sandboxes := make([]*Sandbox, len(items))
 	for i := range items {
-		toolboxClient, err := c.createToolboxClient(ctx, items[i].GetId())
+		toolboxClient, err := c.createToolboxClient(ctx, items[i].GetId(), items[i].GetTarget())
 		if err != nil {
 			return nil, err
 		}
@@ -737,6 +743,7 @@ func (c *Client) List(ctx context.Context, labels map[string]string, page *int, 
 			items[i].GetId(),
 			items[i].GetName(),
 			items[i].GetState(),
+			items[i].GetTarget(),
 			autoArchiveInterval,
 			autoDeleteInterval,
 			items[i].GetNetworkBlockAll(),
@@ -827,19 +834,27 @@ func (c *Client) streamBuildLogsToChannel(ctx context.Context, sandboxID string,
 	}
 }
 
-// getProxyToolboxURL gets the proxy toolbox URL (lazy-loaded)
-func (c *Client) getProxyToolboxURL(ctx context.Context) (string, error) {
-	if c.proxyToolboxURL != "" {
-		return c.proxyToolboxURL, nil
+// getProxyToolboxURL gets the proxy toolbox URL for a specific region.
+// The URL is cached per region to avoid redundant API calls.
+func (c *Client) getProxyToolboxURL(ctx context.Context, sandboxID string, regionID string) (string, error) {
+	// Check cache first
+	if cachedURL, ok := c.toolboxProxyCache.Load(regionID); ok {
+		return cachedURL.(string), nil
 	}
 
-	config, httpResp, err := c.apiClient.ConfigAPI.ConfigControllerGetConfig(c.getAuthContext(ctx)).Execute()
+	// Fetch from API using the sandbox-specific endpoint
+	authCtx := c.getAuthContext(ctx)
+	result, httpResp, err := c.apiClient.SandboxAPI.GetToolboxProxyUrl(authCtx, sandboxID).Execute()
 	if err != nil {
 		return "", c.handleAPIError(err, httpResp)
 	}
 
-	c.proxyToolboxURL = config.GetProxyToolboxUrl()
-	return c.proxyToolboxURL, nil
+	proxyURL := result.GetUrl()
+
+	// Cache the result by region
+	c.toolboxProxyCache.Store(regionID, proxyURL)
+
+	return proxyURL, nil
 }
 
 // getPushAccessCredentials gets object storage push access credentials from the API

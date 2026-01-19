@@ -45,6 +45,7 @@ type Sandbox struct {
 	ID            string                 // Unique sandbox identifier
 	Name          string                 // Human-readable sandbox name
 	State         apiclient.SandboxState // Current sandbox state
+	Target        string                 // Target region/environment where the sandbox runs
 	ToolboxClient *toolbox.APIClient     // Internal API client
 
 	// AutoArchiveInterval is the time in minutes after stopping before auto-archiving.
@@ -81,12 +82,13 @@ type PaginatedSandboxes struct {
 //
 // This is typically called internally by the SDK. Users should create sandboxes
 // using [Client.Create] rather than calling this directly.
-func NewSandbox(client *Client, toolboxClient *toolbox.APIClient, ID string, Name string, State apiclient.SandboxState, autoArchiveInterval int, autoDeleteInterval int, networkBlockAll bool, networkAllowList *string) *Sandbox {
+func NewSandbox(client *Client, toolboxClient *toolbox.APIClient, ID string, Name string, State apiclient.SandboxState, Target string, autoArchiveInterval int, autoDeleteInterval int, networkBlockAll bool, networkAllowList *string) *Sandbox {
 	return &Sandbox{
 		client:              client,
 		ID:                  ID,
 		Name:                Name,
 		State:               State,
+		Target:              Target,
 		AutoArchiveInterval: autoArchiveInterval,
 		AutoDeleteInterval:  autoDeleteInterval,
 		NetworkBlockAll:     networkBlockAll,
@@ -122,6 +124,7 @@ func (s *Sandbox) RefreshData(ctx context.Context) error {
 	// Update sandboxDTO for backward compatibility
 	s.Name = sandboxResp.GetName()
 	s.State = sandboxResp.GetState()
+	s.Target = sandboxResp.GetTarget()
 
 	// Update intervals
 	if sandboxResp.AutoArchiveInterval != nil {
